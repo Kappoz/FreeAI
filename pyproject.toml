@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "asteria-personal-ai"
+version = "0.1.0"
+description = "A small locally trained AI with a plugin-ready command line"
+requires-python = ">=3.12"
+
+[project.scripts]
+asteria = "asteria_cli:main"
+
+[tool.setuptools]
+py-modules = ["app", "scratch_ai", "asteria_cli", "asteria_plugins"]

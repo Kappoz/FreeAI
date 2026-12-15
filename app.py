@@ -11,6 +11,8 @@ import scratch_ai
 SYSTEM = "Continue this short helpful assistant conversation. Use plain, accurate language. If you do not know, say so."
 LEARN_LOCK = threading.Lock()
 LEARNING = False
+SERVER = None
+CONTROL_TOKEN = os.getenv('ASTERIA_CONTROL_TOKEN', '')
 
 def request_json(url, payload=None, timeout=180):
     data = json.dumps(payload).encode() if payload is not None else None
@@ -56,7 +58,7 @@ def learn_from_web(query):
         threading.Thread(target=train_update,daemon=True).start()
     return f'Added “{title}” to your local training collection ({added:,} characters). Training is starting in the background. Source: {source}'
 
-def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades'):
+def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades', max_chars=120):
     if not messages: raise ValueError('Write a message first.')
     user_text = messages[-1]['content'].strip()
     if not user_text: raise ValueError('Write a message first.')
@@ -85,7 +87,7 @@ def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades')
     notes = notes_read().strip()
     recent='\n'.join(('Question: ' if m.get('role')=='user' else 'Answer: ')+m.get('content','') for m in messages[-7:-1] if m.get('role') in ('user','assistant'))
     prompt=SYSTEM+'\n'+(f'Private notes: {notes[-1200:]}\n' if notes else '')+recent+'\nQuestion: '+user_text+context+'\nAnswer:'
-    reply=scratch_ai.generate(prompt,max_chars=120,device=device,model_id=model_id)
+    reply=scratch_ai.generate(prompt,max_chars=max_chars,device=device,model_id=model_id)
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]
     return reply.strip() or 'The model is still learning. Add more text with /learn topic and let training finish, then try again.'
@@ -122,13 +124,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403,{'error':'Origin is not allowed'}); return
         self.send_response(204); self.end_headers()
     def do_POST(self):
+        if self.path=='/api/shutdown':
+            if not CONTROL_TOKEN or self.client_address[0] not in ('127.0.0.1','::1') or self.headers.get('X-Asteria-Token')!=CONTROL_TOKEN:
+                self.send(403,{'error':'Local service control is not authorized'}); return
+            self.send(200,{'ok':True,'message':'Asteria is stopping'})
+            threading.Thread(target=SERVER.shutdown,daemon=True).start()
+            return
         if self.path!='/api/chat': self.send(404,{'error':'Not found'}); return
         try:
             size=int(self.headers.get('Content-Length','0'))
             if size>100_000: raise ValueError('Message is too large.')
             payload=json.loads(self.rfile.read(size))
             model_id=payload.get('model','asteria-1-pleiades')
-            self.send(200,{'reply':answer(payload.get('messages',[]),bool(payload.get('web',False)),device='cpu',model_id=model_id),'model':next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),'')})
+            self.send(200,{'reply':answer(payload.get('messages',[]),bool(payload.get('web',False)),device=scratch_ai.best_device(),model_id=model_id),'model':next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),'')})
         except Exception as e:
             msg=str(e) if isinstance(e,(ValueError,KeyError,RuntimeError)) else 'The local model could not answer. Check the training setup and try again.'
             self.send(503,{'error':msg})
@@ -136,6 +144,8 @@ class Handler(BaseHTTPRequestHandler):
 def web():
     host,port=os.getenv('HOST','127.0.0.1'),int(os.getenv('PORT','8000'))
     server=ThreadingHTTPServer((host,port),Handler)
+    global SERVER
+    SERVER=server
     print(f'Asteria is ready at http://{host}:{port}  (Ctrl+C to stop)')
     try: server.serve_forever()
     except KeyboardInterrupt: print('\nAsteria stopped.')
@@ -143,18 +153,49 @@ def web():
 
 def cli():
     history=[]
-    print(scratch_ai.current_model_name()+' · /learn topic · /web question · /remember note · /forget · /exit')
+    model_id='asteria-1-pleiades'
+    device=scratch_ai.best_device()
+    supports_color=sys.stdout.isatty() and 'NO_COLOR' not in os.environ
+    def paint(text,code): return f'\033[{code}m{text}\033[0m' if supports_color else text
+    def model_name():
+        return next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),model_id)
+    def show_help():
+        print('  /model [0|1]   Switch between Asteria 0 and 1-Pleiades')
+        print('  /clear         Start a fresh conversation')
+        print('  /web question  Look up a topic on Wikipedia, then ask about it')
+        print('  /learn topic   Add a Wikipedia summary to local training data')
+        print('  /remember note Save a private note · /forget clears notes')
+        print('  /help          Show these commands · /exit quits')
+    print(paint('ASTERIA TERMINAL','95;1'))
+    print(f'{model_name()} · local {device.upper()} inference · longer replies than the website')
+    print('Type /help for commands. This is the same trained model; GPU affects speed, not intelligence.\n')
     while True:
-        try: text=input('\nYou: ').strip()
-        except (EOFError,KeyboardInterrupt): print('\nBye!'); break
-        if text.lower() in ('/exit','/quit'): print('Bye!'); break
+        try: text=input(paint('You › ','96;1')).strip()
+        except (EOFError,KeyboardInterrupt): print('\nAsteria closed.'); break
+        if text.lower() in ('/exit','/quit'): print('Asteria closed.'); break
         if not text: continue
+        command=text.lower()
+        if command in ('/help','/?'):
+            show_help(); continue
+        if command=='/clear':
+            history.clear(); print('Conversation cleared.'); continue
+        if command.startswith('/model'):
+            choice=command.partition(' ')[2].strip()
+            if not choice:
+                print('Current model: '+model_name()+' · choose /model 0 or /model 1')
+            elif choice in ('0','asteria-0'):
+                model_id='asteria-0'; print('Switched to '+model_name())
+            elif choice in ('1','asteria-1','asteria-1-pleiades','pleiades'):
+                model_id='asteria-1-pleiades'; print('Switched to '+model_name())
+            else: print('Use /model 0 or /model 1.')
+            continue
         history.append({'role':'user','content':text})
         try:
-            reply=answer(history,text.lower().startswith('/web '),device=scratch_ai.best_device()); print('\nAsteria: '+reply)
+            reply=answer(history,command.startswith('/web '),device=device,model_id=model_id,max_chars=320)
+            print('\n'+paint(model_name()+' › ','95;1')+reply+'\n')
             history.append({'role':'assistant','content':reply})
         except Exception as e:
-            print('\nAsteria: '+(str(e) if isinstance(e,(ValueError,RuntimeError)) else 'The local model could not answer.'))
+            print('\n'+paint('Asteria › ','91;1')+(str(e) if isinstance(e,(ValueError,RuntimeError)) else 'The local model could not answer.')+'\n')
 
 if __name__=='__main__':
     cmd=sys.argv[1] if len(sys.argv)>1 else 'web'

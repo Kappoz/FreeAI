@@ -42,13 +42,21 @@ The **Use web lookup** button asks Wikipedia for an excerpt and sends it with th
 
 ## Local terminal
 
-With dependencies installed and a model trained, run:
+With a trained model, double-click **Start Asteria Terminal.bat** for a local chat session. It uses your PC GPU when PyTorch can access it and allows longer replies than the website. The model weights are the same, so GPU affects speed rather than its knowledge or answer quality. Use `/model 0` or `/model 1` to switch models, `/clear` to reset the chat, `/web question` for a Wikipedia lookup, and `/help` to see all commands. The local terminal keeps conversation history for the session; the model's short training context still limits how much it can use at once.
+
+You can also run `python app.py chat` from PowerShell in the project folder. For the separate tiny C++ server package, see [deploy/README.md](deploy/README.md).
+
+### Install the Asteria command
+
+After `install.ps1` is pushed to the public GitHub repository, install Asteria from PowerShell with:
 
 ```powershell
-python app.py chat
+irm https://raw.githubusercontent.com/Kappoz/FreeAI/main/install.ps1 | iex
 ```
 
-The local terminal can use your PC GPU. For the tiny C++ server package, see [deploy/README.md](deploy/README.md).
+The installer downloads the project to `%LOCALAPPDATA%\Asteria`, creates a Python environment, installs the command, and adds it to your user PATH. If you run it from the project folder, it also copies the local trained checkpoint. If CUDA PyTorch is not already installed and an NVIDIA GPU is detected, the installer asks before downloading it (about 2 GB).
+
+Then use `asteria start` to run the local model service in the background, `asteria chat` for terminal conversation, and `asteria stop` to stop the service. The local service uses CUDA when available. `asteria plugins` lists installed extensions. Python packages can add subcommands through the `asteria.plugins` entry-point group; see [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md). Install plugins only from sources you trust because they run as your Windows user.
 
 ## Languages and license
 

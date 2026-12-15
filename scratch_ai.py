@@ -90,10 +90,12 @@ def current_model_name():
     return model_name(saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2}))
 
 def model_checkpoint(model_id='asteria-1-pleiades'):
-    if model_id=='asteria-1-pleiades': return CHECKPOINT
-    if model_id!='asteria-0': raise ValueError('Choose an available Asteria model.')
-    output=DATA/'asteria-0.pt'
-    if not output.exists(): import_binary_checkpoint(LEGACY_MODEL_FILE,output)
+    if model_id=='asteria-1-pleiades':
+        output=CHECKPOINT; source=ROOT/'api'/'model.bin'
+    elif model_id=='asteria-0':
+        output=DATA/'asteria-0.pt'; source=LEGACY_MODEL_FILE
+    else: raise ValueError('Choose an available Asteria model.')
+    if not output.exists() and source.exists(): import_binary_checkpoint(source,output)
     return output
 
 def import_binary_checkpoint(source,output):
@@ -101,8 +103,8 @@ def import_binary_checkpoint(source,output):
     import numpy as np
     torch,_,_=torch_modules(); raw=source.read_bytes()
     magic,vocab_size,block_size,dim,heads,layers,version=struct.unpack_from('<8s6I',raw)
-    if magic!=b'FREAI001' or version!=1 or dim!=64 or layers!=2:
-        raise RuntimeError('The archived Asteria 0 weights have an unsupported format.')
+    if magic!=b'FREAI001' or version!=1 or not vocab_size or not block_size or not dim or not heads or layers>16:
+        raise RuntimeError('The published Asteria weights have an unsupported format.')
     offset=struct.calcsize('<8s6I'); vocab=[chr(value) for value in raw[offset:offset+vocab_size]]; offset+=vocab_size
     state={}
     def take(name,shape):
@@ -119,7 +121,8 @@ def import_binary_checkpoint(source,output):
     take('norm.weight',(dim,)); take('norm.bias',(dim,)); state['head.weight']=state['token.weight'].clone()
     if offset!=len(raw): raise RuntimeError('The archived Asteria 0 weights are incomplete.')
     output.parent.mkdir(parents=True,exist_ok=True)
-    torch.save({'state':state,'vocab':vocab,'block_size':block_size,'steps':0,'trained_chars':0,'model_config':LEGACY_MODEL_CONFIG},output)
+    torch.save({'state':state,'vocab':vocab,'block_size':block_size,'steps':0,'trained_chars':0,
+                'model_config':{'n_embd':dim,'n_head':heads,'n_layer':layers}},output)
     return output
 
 def clean_text(text):
