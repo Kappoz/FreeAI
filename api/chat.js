@@ -10,7 +10,7 @@ function json(res, status, value) {
 
 function isCodingRequest(text) {
   const value=String(text||'').toLowerCase();
-  if (/\b(code|coding|program|programming|script|function|method|class|algorithm|debug|bug|syntax|compile|python|javascript|typescript|java|rust|golang|sql|html|css|api|terminal|cli|compiler|variable|loop|software)\b|c\+\+|c#/.test(value)) return true;
+  if (/\b(code|coding|program|programming|script|function|method|class|algorithm|debug|bug|syntax|compile|python|javascript|typescript|java|rust|golang|sql|html|css|api|terminal|cli|compiler|variable|loop|software)\b|c\+\+|c#|\bprint\s+(?:stat(?:e)?ment|function|command)\b|\bprint\s*\(/.test(value)) return true;
   return /\b(make|write|build|create|generate|fix|implement)\b.{0,60}\b(app|website|webpage|game|bot|program|script|function|class|code)\b|\bcode\s+me\b/.test(value);
 }
 module.exports = async function handler(req, res) {

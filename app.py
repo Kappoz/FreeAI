@@ -59,7 +59,7 @@ def learn_from_web(query):
 
 def is_coding_request(text):
     text=text.lower()
-    coding_terms=r'\b(code|coding|program|programming|script|function|method|class|algorithm|debug|bug|syntax|compile|python|javascript|typescript|java|rust|golang|sql|html|css|api|terminal|cli|compiler|variable|loop|software)\b|c\+\+|c#'
+    coding_terms=r'\b(code|coding|program|programming|script|function|method|class|algorithm|debug|bug|syntax|compile|python|javascript|typescript|java|rust|golang|sql|html|css|api|terminal|cli|compiler|variable|loop|software)\b|c\+\+|c#|\bprint\s+(?:stat(?:e)?ment|function|command)\b|\bprint\s*\('
     if re.search(coding_terms,text): return True
     return bool(re.search(r'\b(make|write|build|create|generate|fix|implement)\b.{0,60}\b(app|website|webpage|game|bot|program|script|function|class|code)\b|\bcode\s+me\b',text))
 
