@@ -8,7 +8,6 @@ SITE = ROOT / 'site'
 DATA = ROOT / 'data'
 PAGES_ORIGIN = 'https://kappoz.github.io'
 import scratch_ai
-SYSTEM = "Continue this short helpful assistant conversation. Use plain, accurate language. If you do not know, say so."
 LEARN_LOCK = threading.Lock()
 LEARNING = False
 SERVER = None
@@ -85,8 +84,25 @@ def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades',
         try: context = '\n\nWeb excerpt (Wikipedia; cite the included link if useful):\n' + web_lookup(user_text)
         except Exception as e: context = f'\n\nWeb lookup failed ({type(e).__name__}). Tell the user the lookup did not work and answer from existing knowledge only.'
     notes = notes_read().strip()
-    recent='\n'.join(('Question: ' if m.get('role')=='user' else 'Answer: ')+m.get('content','') for m in messages[-7:-1] if m.get('role') in ('user','assistant'))
-    prompt=SYSTEM+'\n'+(f'Private notes: {notes[-1200:]}\n' if notes else '')+recent+'\nQuestion: '+user_text+context+'\nAnswer:'
+    if 'Wikipedia:' in context: context=context.split('Wikipedia:',1)[1]
+    context_text=' '.join(context.split('Source:',1)[0].split())
+    notes_text=' '.join(notes.split())
+    context_text=(context_text+' '+notes_text).strip()
+    # The current model sees only 128 characters. Keep the user's question
+    # intact in that window instead of letting long system/history text hide it.
+    question_prefix='Question: '
+    answer_suffix='\nAnswer:'
+    if context_text:
+        context_prefix='\nContext: '
+        context_budget=min(len(context_text),40)
+        question_budget=max(1,128-len(question_prefix)-len(answer_suffix)-len(context_prefix)-context_budget)
+        prompt=question_prefix+user_text[:question_budget]+context_prefix+context_text[:context_budget]+answer_suffix
+    else:
+        question_budget=min(len(user_text),88)
+        history='\n'.join(('Question: ' if m.get('role')=='user' else 'Answer: ')+m.get('content','') for m in messages[-5:-1] if m.get('role') in ('user','assistant'))
+        history_budget=max(0,128-len(question_prefix)-len(answer_suffix)-question_budget-1)
+        history=history[-history_budget:] if history_budget else ''
+        prompt=(history+'\n' if history else '')+question_prefix+user_text[:question_budget]+answer_suffix
     reply=scratch_ai.generate(prompt,max_chars=max_chars,device=device,model_id=model_id)
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]

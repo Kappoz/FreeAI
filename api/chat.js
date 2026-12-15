@@ -18,16 +18,27 @@ module.exports = async function handler(req, res) {
     if (Number(req.headers['content-length'] || 0) > 100_000) throw new Error('Message is too large.');
     const messages = Array.isArray(payload.messages) ? payload.messages.slice(-7) : [];
     if (!messages.length) throw new Error('Write a message first.');
-    let prompt = 'Continue this short helpful assistant conversation. Be clear and accurate.\n';
-    prompt += String(payload.context || '').slice(-1800) + '\n';
-    for (const message of messages) {
-      if (!message || !['user','assistant'].includes(message.role)) continue;
-      prompt += (message.role === 'user' ? 'Question: ' : 'Answer: ')
-        + String(message.content || '').slice(0,1000) + '\n';
-    }
-    prompt += 'Answer:';
     const modelId=typeof payload.model==='string'?payload.model:'asteria-1-pleiades';
     const m = readModel(modelId);
+    const latestUser=[...messages].reverse().find(message=>message&&message.role==='user');
+    if (!latestUser) throw new Error('Write a message first.');
+    const question=String(latestUser.content||'').trim();
+    const context=String(payload.context||'').replace(/\s+/g,' ').trim();
+    const questionPrefix='Question: ', contextPrefix='\nContext: ', answerSuffix='\nAnswer:';
+    let prompt;
+    if (context) {
+      const contextBudget=Math.min(context.length,Math.min(40,Math.floor(m.block/3)));
+      const questionBudget=Math.max(1,m.block-questionPrefix.length-contextPrefix.length-answerSuffix.length-contextBudget);
+      prompt=questionPrefix+question.slice(0,questionBudget)+contextPrefix+context.slice(0,contextBudget)+answerSuffix;
+    } else {
+      const questionBudget=Math.min(question.length,88);
+      const prior=messages.slice(0,-1).filter(message=>message&&['user','assistant'].includes(message.role))
+        .slice(-4).map(message=>(message.role==='user'?'Question: ':'Answer: ')+String(message.content||''))
+        .join('\n');
+      const historyBudget=Math.max(0,m.block-questionPrefix.length-answerSuffix.length-questionBudget-1);
+      const history=historyBudget?prior.slice(-historyBudget):'';
+      prompt=(history?history+'\n':'')+questionPrefix+question.slice(0,questionBudget)+answerSuffix;
+    }
     const reply = generate(prompt, 120, modelId);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
