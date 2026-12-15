@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#7952a6">
   <title>Asteria — Your own AI</title>
+  <link rel="icon" type="image/png" href="./asteria-icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand"><span class="mark">✳</span><div><b>Asteria</b><small>YOUR OWN AI</small></div></div>
+    <div class="brand"><img class="mark" src="./asteria-icon.png" alt=""><div><b>Asteria</b><small>YOUR OWN AI</small></div></div>
     <button id="newchat" class="new">＋ New chat</button>
     <div class="sidebar-bottom">
       <section class="sideinfo"><span class="live"></span><span id="status">Checking model…</span></section>
@@ -18,13 +19,13 @@
   </aside>
   <main>
     <header class="topbar">
-      <div class="mobilebrand">✳ Asteria</div>
+      <div class="mobilebrand"><img class="mark" src="./asteria-icon.png" alt="">Asteria</div>
       <label class="model-picker"><span>Model</span><select id="modelSelect" aria-label="Choose Asteria model"><option value="asteria-1-pleiades">Asteria 1-Pleiades</option><option value="asteria-0">Asteria 0</option></select></label>
       <div class="header-actions"><button id="connect" title="Set the model server address">Connect server</button><button id="clear" title="Clear this conversation">Clear chat</button></div>
     </header>
     <section id="messages" class="messages">
       <div class="welcome">
-        <div class="bigmark">✳</div>
+        <img class="bigmark" src="./asteria-icon.png" alt="" aria-hidden="true">
         <p class="eyebrow">BORN FROM THE STARS</p>
         <h1>Meet Asteria.</h1>
         <p class="sub">Your own scratch-trained AI. The model runs on Vercel’s server, so your browser does not need a powerful GPU.</p>

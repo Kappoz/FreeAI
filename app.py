@@ -139,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','modelId':'asteria-1-pleiades','models':scratch_ai.available_models(),'ready':False,'training':False,'characters':0})
             return
         path='/index.html' if self.path=='/' else self.path
-        files={'/index.html':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8')}
+        files={'/index.html':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),'/asteria-icon.png':('asteria-icon.png','image/png')}
         if path not in files: self.send(404,'Not found','text/plain; charset=utf-8'); return
         name,mime=files[path]; self.send(200,(SITE/name).read_bytes(),mime)
     def do_OPTIONS(self):
