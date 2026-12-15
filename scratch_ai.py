@@ -106,8 +106,6 @@ def train(steps=4000, callback=None):
         if step%200==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
     payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps}
     torch.save(payload,CHECKPOINT)
-    published=ROOT/'api'/'model.pt'
-    if published.parent.exists(): torch.save(payload,published)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
 def best_device():
