@@ -1,6 +1,6 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
-import io, json, math, random, string, struct, urllib.request
+import io, json, math, random, shutil, string, struct, urllib.request
 import os
 from pathlib import Path
 
@@ -157,4 +157,6 @@ def export_vps(path=None):
         for name in names:
             array=state[name].detach().cpu().contiguous().numpy().astype('<f4',copy=False)
             f.write(array.tobytes())
+    if path is None and (ROOT/'api').is_dir():
+        shutil.copyfile(output,ROOT/'api'/'model.bin')
     return output

@@ -42,5 +42,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Copy data\model.bin to your VPS. Do not upload it to GitHub.
+echo Updated api\model.bin for Vercel. Commit and push this file to publish new weights.
+echo Your local training checkpoint is in data\freeai-model.pt.
 pause

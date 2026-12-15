@@ -1,10 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
   "outputDirectory": "site",
   "functions": {
-    "api/**/*.py": {
-      "includeFiles": "api/model.pt",
-      "excludeFiles": "{data/**,.venv/**,site/**,deploy/**,*.zip}"
+    "api/*.js": {
+      "includeFiles": "api/model.bin",
+      "maxDuration": 300
     }
   }
 }

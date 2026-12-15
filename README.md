@@ -6,8 +6,8 @@ This is not a ChatGPT or Claude replacement. The current model is tiny and its r
 
 ## What runs where
 
-- **Your PC:** Python and PyTorch train the model; an NVIDIA GPU is used when available. Training saves the checkpoint to `api/model.pt` for Vercel and to the ignored `data/` folder for local use.
-- **Vercel:** serves the `site/` chat page and runs the model in a Python serverless function on CPU.
+- **Your PC:** Python and PyTorch train the model; an NVIDIA GPU is used when available. Exporting writes the compact `api/model.bin` weights for Vercel and a local checkpoint in the ignored `data/` folder.
+- **Vercel:** serves the `site/` chat page and runs the model in a small JavaScript serverless function on CPU. It does not install PyTorch.
 - **GitHub:** public source code and the small trained checkpoint. The starter WikiText corpus and private notes are not uploaded.
 - **Terminal:** `python app.py chat` runs the local model using your GPU when PyTorch can access it. `Start FreeAI.bat` is the separate native-server client.
 
@@ -15,15 +15,15 @@ This is not a ChatGPT or Claude replacement. The current model is tiny and its r
 
 1. Install Python 3.12 or newer.
 2. Double-click **Train and Export Model.bat**.
-3. Wait for the script to download the free WikiText-2 starter corpus and train the model. It creates `api/model.pt` and `data/freeai-model.pt`.
-4. Commit and push the updated `api/model.pt` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
+3. Wait for the script to download the free WikiText-2 starter corpus, train the model, and export the weights. It updates `api/model.bin` and creates a local checkpoint in `data/`.
+4. Commit and push the updated `api/model.bin` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
 
 The training corpus is derived from WikiText-2 and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md). Training time depends on your PC and number of steps. The default is 4,000 steps.
 
 ## Deploy to Vercel
 
 1. Push this repository to GitHub.
-2. In Vercel, choose **Add New → Project**, import `Kappoz/FreeAI`, and deploy with the default settings. `vercel.json` selects the `site/` folder and packages the model weights with the Python API.
+2. In Vercel, choose **Add New → Project**, import `Kappoz/FreeAI`, and deploy with the default settings. `vercel.json` selects the `site/` folder and packages the model weights with the JavaScript API.
 3. Open the deployment URL. The site checks `/api/status` and sends chats to `/api/chat` on the same Vercel project.
 
 Vercel Hobby is free but has monthly usage limits. Its current plan includes 4 active CPU-hours per month, and Hobby Functions have up to 2 GB memory and 300 seconds per invocation. Model replies run on server CPU, so they will be slower than GPU inference. Check Vercel's [Hobby plan](https://vercel.com/docs/plans/hobby) and [Function limits](https://vercel.com/docs/functions/limitations) before sharing it broadly. No outside AI inference service is used.
@@ -44,4 +44,4 @@ The local terminal can use your PC GPU. For the tiny C++ server package, see [de
 
 ## Languages and license
 
-The chat page uses HTML, CSS, and JavaScript. Training, local terminal chat, and Vercel's serverless API use Python; the optional native inference service is C++. The project code is MIT licensed. The starter dataset has additional attribution and share-alike obligations described in [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
+The chat page uses HTML, CSS, and JavaScript. Training and local terminal chat use Python; Vercel inference uses JavaScript; the optional native inference service is C++. The project code is MIT licensed. The starter dataset has additional attribution and share-alike obligations described in [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
