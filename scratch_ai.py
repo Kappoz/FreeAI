@@ -11,6 +11,8 @@ CORPUS=DATA/'training.txt'
 CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
 _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
+CODING_DATASET=ROOT/'datasets'/'coding_basics.txt'
+CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
 Question: What is Asteria?
@@ -86,21 +88,43 @@ def download_starter_corpus():
     CORPUS.write_text(SEED_TEXT+'\n\n'+clean_text(text),encoding='utf8')
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
+def include_coding_dataset():
+    """Append the bundled, original multi-language coding examples once."""
+    if not CORPUS.exists(): download_starter_corpus()
+    existing=CORPUS.read_text(encoding='utf8')
+    if CODING_MARKER in existing: return
+    if not CODING_DATASET.exists():
+        raise RuntimeError(f'Missing bundled coding dataset: {CODING_DATASET}')
+    coding=clean_text(CODING_DATASET.read_text(encoding='utf8'))
+    with CORPUS.open('a',encoding='utf8') as f:
+        f.write(CODING_MARKER+coding+'\n')
+    print(f'Added original coding examples ({len(coding):,} characters) to the local training corpus.',flush=True)
+
 def train(steps=4000, callback=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
-    if not CORPUS.exists(): download_starter_corpus()
+    include_coding_dataset()
     text=clean_text(CORPUS.read_text(encoding='utf8'))
     if CORPUS.read_text(encoding='utf8') != text: CORPUS.write_text(text,encoding='utf8')
     if len(text)<800: raise RuntimeError('Add more text first. The training collection should have at least 800 characters.')
-    vocab=sorted(set(text)|set(string.printable))
-    stoi={c:i for i,c in enumerate(vocab)}; ids=torch.tensor([stoi[c] for c in text],dtype=torch.long)
-    if len(ids)<256: raise RuntimeError('Training collection is too short.')
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(ids)//4); batch_size=64 if device=='cuda' else 16
+    general_text,coding_text=text.split(CODING_MARKER,1)
+    vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
+    general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
+    coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
+    if len(general_ids)<256 or len(coding_ids)<256: raise RuntimeError('Training collection or coding dataset is too short.')
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,len(coding_ids)//4); batch_size=64 if device=='cuda' else 16
+    report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     def batch():
-        starts=torch.randint(0,len(ids)-block_size-1,(batch_size,)); x=torch.stack([ids[i:i+block_size] for i in starts]).to(device); y=torch.stack([ids[i+1:i+block_size+1] for i in starts]).to(device); return x,y
+        code_count=max(1,batch_size//8); general_count=batch_size-code_count
+        def sample(source,count):
+            starts=torch.randint(0,len(source)-block_size-1,(count,))
+            return [source[i:i+block_size] for i in starts],[source[i+1:i+block_size+1] for i in starts]
+        xs,ys=sample(general_ids,general_count); code_x,code_y=sample(coding_ids,code_count)
+        x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
+        order=torch.randperm(batch_size,device=device)
+        return x[order],y[order]
     model.train()
     for step in range(steps):
         x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
@@ -114,13 +138,18 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
-    if not CORPUS.exists(): download_starter_corpus()
+    include_coding_dataset()
     text=clean_text(CORPUS.read_text(encoding='utf8'))
+    general_text,coding_text=text.split(CODING_MARKER,1)
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
-    ids=torch.tensor([stoi[c] for c in text],dtype=torch.long)
-    if len(ids)<1000: raise RuntimeError('The training collection is too short for a train/validation split.')
-    split=max(1,int(len(ids)*.95)); train_ids,valid_ids=ids[:split],ids[split:]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4); batch_size=64 if device=='cuda' else 16
+    general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
+    coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
+    if len(general_ids)<1000 or len(coding_ids)<512: raise RuntimeError('The training collection is too short for a train/validation split.')
+    general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9))
+    train_ids,valid_ids=general_ids[:general_split],general_ids[general_split:]
+    train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,len(train_code)//4); batch_size=64 if device=='cuda' else 16
+    report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     step=0
     if CHECKPOINT.exists():
@@ -132,17 +161,21 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         else: report('Existing checkpoint does not match the training text; starting a new run.')
     else: report(f'Starting continuous training · {device.upper()}')
 
-    def batch(source):
-        starts=torch.randint(0,len(source)-block_size-1,(batch_size,))
-        x=torch.stack([source[i:i+block_size] for i in starts]).to(device)
-        y=torch.stack([source[i+1:i+block_size+1] for i in starts]).to(device)
-        return x,y
+    def batch(source,code_source):
+        code_count=max(1,batch_size//8); general_count=batch_size-code_count
+        def sample(tokens,count):
+            starts=torch.randint(0,len(tokens)-block_size-1,(count,))
+            return [tokens[i:i+block_size] for i in starts],[tokens[i+1:i+block_size+1] for i in starts]
+        xs,ys=sample(source,general_count); code_x,code_y=sample(code_source,code_count)
+        x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
+        order=torch.randperm(batch_size,device=device)
+        return x[order],y[order]
 
     def validation_loss():
         model.eval(); losses=[]
         with torch.no_grad():
             for _ in range(8):
-                x,y=batch(valid_ids); logits=model(x)
+                x,y=batch(valid_ids,valid_code); logits=model(x)
                 losses.append(float(F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)).item()))
         model.train(); return sum(losses)/len(losses)
 
@@ -183,7 +216,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps · Ctrl+C saves and publishes before stopping.')
     try:
         while True:
-            x,y=batch(train_ids); logits=model(x)
+            x,y=batch(train_ids,train_code); logits=model(x)
             loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True)
             loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
             step+=1; last_loss=float(loss.item())

@@ -15,14 +15,14 @@ This is not a ChatGPT or Claude replacement. The current model is tiny and its r
 
 1. Install Python 3.12 or newer.
 2. Double-click **Train and Export Model.bat**.
-3. Wait for the script to download the free WikiText-2 starter corpus, train the model, and export the weights. It updates `api/model.bin` and creates a local checkpoint in `data/`.
+3. The script downloads the WikiText-2 starter corpus, adds the bundled multi-language coding examples, trains the model, and exports the weights. It updates `api/model.bin` and creates a local checkpoint in `data/`.
 4. Commit and push the updated `api/model.bin` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
 
-The training corpus is derived from WikiText-2 and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md). Training time depends on your PC and number of steps. The default is 4,000 steps.
+The corpus combines WikiText-2 with the small, original coding examples in [`datasets/coding_basics.txt`](datasets/coding_basics.txt). WikiText-2 has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md). Training time depends on your PC and number of steps. The default is 4,000 steps.
 
 ### Continuous training and publishing
 
-After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 total steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
+After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds the coding examples to an existing corpus if they have not been included yet. If continuous training is already running when you add new data, stop and restart it so the new examples are loaded. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 total steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
 
 ## Deploy to Vercel
 

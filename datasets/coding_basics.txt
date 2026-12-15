@@ -1,0 +1,189 @@
+This original starter dataset contains short, educational coding examples written for Asteria. It covers common beginner tasks across Python, JavaScript, Java, C++, C, Go, Rust, HTML, CSS, SQL, and shell. Examples are intentionally small and are not a substitute for testing generated code.
+
+Question: Write a Python function that adds two numbers.
+Answer:
+def add(a, b):
+    return a + b
+
+Question: Write a Python function that returns the largest number in a list, or None for an empty list.
+Answer:
+def largest(numbers):
+    if not numbers:
+        return None
+    return max(numbers)
+
+Question: Write a Python function that counts words in a sentence.
+Answer:
+def count_words(text):
+    return len(text.split())
+
+Question: Write a Python function that removes duplicates while keeping the original order.
+Answer:
+def unique_items(items):
+    return list(dict.fromkeys(items))
+
+Question: Write a Python function that checks whether a word is a palindrome, ignoring case.
+Answer:
+def is_palindrome(text):
+    text = text.lower()
+    return text == text[::-1]
+
+Question: Write a Python function that returns the factorial of a nonnegative integer.
+Answer:
+def factorial(n):
+    if n < 0:
+        raise ValueError("n must be nonnegative")
+    result = 1
+    for number in range(2, n + 1):
+        result *= number
+    return result
+
+Question: Write a Python function that safely reads a UTF-8 text file.
+Answer:
+from pathlib import Path
+
+def read_text(path):
+    return Path(path).read_text(encoding="utf-8")
+
+Question: Write a JavaScript function that adds two numbers.
+Answer:
+function add(a, b) {
+  return a + b;
+}
+
+Question: Write a JavaScript function that filters even numbers from an array.
+Answer:
+function evenNumbers(numbers) {
+  return numbers.filter((number) => number % 2 === 0);
+}
+
+Question: Write a JavaScript function that safely parses JSON and returns null when parsing fails.
+Answer:
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+Question: Write a JavaScript async function that fetches JSON and checks the response.
+Answer:
+async function getJson(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+Question: Write a Java function that returns the larger of two integers.
+Answer:
+static int max(int a, int b) {
+    return Math.max(a, b);
+}
+
+Question: Write a Java function that sums an integer array.
+Answer:
+static int sum(int[] numbers) {
+    int total = 0;
+    for (int number : numbers) {
+        total += number;
+    }
+    return total;
+}
+
+Question: Write a C++ function that checks whether an integer is even.
+Answer:
+bool isEven(int number) {
+    return number % 2 == 0;
+}
+
+Question: Write a C++ function that finds a value in a vector.
+Answer:
+#include <algorithm>
+#include <vector>
+
+bool contains(const std::vector<int>& values, int target) {
+    return std::find(values.begin(), values.end(), target) != values.end();
+}
+
+Question: Write a C function that returns the greater of two integers.
+Answer:
+int max_int(int a, int b) {
+    return a > b ? a : b;
+}
+
+Question: Write a Go function that adds two integers.
+Answer:
+func Add(a int, b int) int {
+    return a + b
+}
+
+Question: Write a Go function that safely divides two numbers and reports division by zero.
+Answer:
+import "fmt"
+
+func Divide(a float64, b float64) (float64, error) {
+    if b == 0 {
+        return 0, fmt.Errorf("division by zero")
+    }
+    return a / b, nil
+}
+
+Question: Write a Rust function that adds two signed integers.
+Answer:
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+Question: Write a Rust function that returns the first item of a slice, if present.
+Answer:
+fn first<T>(items: &[T]) -> Option<&T> {
+    items.first()
+}
+
+Question: Write a basic HTML page with a heading and a paragraph.
+Answer:
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Example</title></head>
+  <body>
+    <h1>Hello</h1>
+    <p>This is a paragraph.</p>
+  </body>
+</html>
+
+Question: Write CSS that centers a card using flexbox.
+Answer:
+.container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+
+Question: Write an SQL query that selects active users ordered by name.
+Answer:
+SELECT id, name
+FROM users
+WHERE active = TRUE
+ORDER BY name;
+
+Question: Write an SQL query that counts orders for each customer.
+Answer:
+SELECT customer_id, COUNT(*) AS order_count
+FROM orders
+GROUP BY customer_id;
+
+Question: Write a shell command that lists files, including hidden files, one per line.
+Answer:
+ls -la
+
+Question: Write a shell command that searches recursively for the word TODO in Python files.
+Answer:
+grep -RIn --include='*.py' 'TODO' .
+
+Question: Explain how to handle a possible error when opening a file.
+Answer: Check whether the file exists and handle the error the language reports. Do not assume opening always succeeds. In Python, use a try block and catch OSError when the program can recover.
+
+Question: What should you check before trusting code generated by an AI?
+Answer: Read it, run it with representative inputs, check edge cases, and review security-sensitive operations. Generated code can be incorrect even when it looks reasonable.
