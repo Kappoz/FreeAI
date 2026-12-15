@@ -1,27 +1,30 @@
 # FreeAI
 
-An experimental, tiny GPT-style language model whose architecture and weights are trained from random initialization on your PC. No Ollama, pretrained model downloads, API keys, or per-message fees.
+An experimental, tiny GPT-style model trained from random initialization on your PC, then served by a small native C++ program on your VPS. No Ollama, pretrained model weights, API keys, or per-message token fees.
 
-## Run on Windows
+## What runs where
 
-The public website screen is published at https://kappoz.github.io/FreeAI/. It runs no model itself. For your page to answer, double-click **Start FreeAI.bat** on your PC; this starts the private local backend and opens the site. Browser chat uses your PC's CPU, so visitors' GPUs do not matter. Terminal chat and training use your PC's NVIDIA GPU when available. Chat requests from the Pages site go to the local backend on your own PC; they are not sent to GitHub.
+- **PC:** PyTorch uses the RTX 3060 to train the model and export `data/model.bin`.
+- **VPS:** a small C++ service loads that file and answers both website and terminal chats on CPU.
+- **Website:** [GitHub Pages](https://kappoz.github.io/FreeAI/) hosts the chat screen. It sends requests to the HTTPS server address you enter with **Connect server**; the page does not use visitors' GPUs.
+- **Terminal:** `Start FreeAI.bat` opens a small terminal client on your PC. It connects to the same VPS model service.
 
-To use the terminal directly after setup:
+## Get it running
 
-```powershell
-.venv\Scripts\python.exe app.py chat
-```
+1. Download the public server binary from the latest GitHub Actions run under the `freeai-server-linux-x64` artifact.
+2. Double-click **Train and Export Model.bat** on the PC. It creates a fresh model from random weights and saves `data/model.bin`.
+3. Copy the server binary and `data/model.bin` to your VPS. Follow [deploy/README.md](deploy/README.md) to start the server and configure its HTTPS address.
+4. Open the Pages site and select **Connect server**. Enter the HTTPS API address from your VPS setup.
+5. Run **Start FreeAI.bat** to chat from the terminal. It asks for the same HTTPS address the first time.
 
-## Teach it
+The first training run downloads WikiText-2 (about 7 MB) and trains a small model. Training uses your PC GPU; server replies are limited by the VPS CPU. The free VPS plan lists 192 MB RAM and one limited CPU core, so responses are capped at 120 characters to keep it responsive. This experiment produces rough answers and is not a ChatGPT or Claude replacement.
 
-Type `/learn topic` in the website or terminal to add one Wikipedia summary to the local training text and start another training run. Type `/web question` to retrieve one Wikipedia excerpt for a single response. The app does not crawl the internet in the background. `/remember text` saves a private note for chat context; `/forget` clears those notes; `/exit` quits terminal chat.
+## Learn from a page
 
-The first run downloads the WikiText-2 language-modeling training split (about 7 MB), then trains new weights from random initialization. This small model learns text patterns but is not instruction-trained; expect rough or incorrect replies. Adding one page at a time does not give it broad knowledge. This is a learning project, not a ChatGPT or Claude replacement. Large language models require vastly more data and computing power.
+Type `/learn topic` in the website or terminal to save one Wikipedia summary in the VPS's local learning collection. Later replies can use a small excerpt as context. Type `/web question` to fetch one excerpt for one reply. The app does not crawl the internet continuously. Saving a page adds reference text; retraining the model still happens on your PC.
 
-Model weights, training text, and private notes stay in the ignored `data/` folder and are not part of the public repository. GitHub hosts the public code and static page; it does not run the model. Other people need to run the backend on their own computer to chat with it.
+## Source, weights, and data
 
-## Development
+The repository and Pages website are public under the MIT License. Training text, exported weights, and the terminal's saved server address live under the Git-ignored `data/` folder and are not uploaded to GitHub. The first training corpus is derived from Wikipedia and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
 
-The browser interface uses HTML, CSS, and JavaScript. The model and local server are written in Python using PyTorch; PyTorch runs neural-network math with its optimized native backend. The starter model code is in `scratch_ai.py`. WikiText-2 is derived from Wikipedia and is licensed under CC BY-SA; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
-
-This repository is open source under the MIT License.
+The browser uses HTML, CSS, and JavaScript. Model training and the terminal client use Python. The VPS inference service is C++. Its source is in `server.cpp`.

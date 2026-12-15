@@ -85,7 +85,7 @@ def answer(messages, use_web=False, device='cpu'):
     notes = notes_read().strip()
     recent='\n'.join(('Question: ' if m.get('role')=='user' else 'Answer: ')+m.get('content','') for m in messages[-7:-1] if m.get('role') in ('user','assistant'))
     prompt=SYSTEM+'\n'+(f'Private notes: {notes[-1200:]}\n' if notes else '')+recent+'\nQuestion: '+user_text+context+'\nAnswer:'
-    reply=scratch_ai.generate(prompt,max_chars=220,device=device)
+    reply=scratch_ai.generate(prompt,max_chars=120,device=device)
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]
     return reply.strip() or 'The model is still learning. Add more text with /learn topic and let training finish, then try again.'
@@ -160,4 +160,5 @@ if __name__=='__main__':
     if cmd=='web': web()
     elif cmd=='chat': cli()
     elif cmd=='train': scratch_ai.train()
-    else: print('Usage: python app.py [train|web|chat]')
+    elif cmd=='export': print('Exported server weights to',scratch_ai.export_vps())
+    else: print('Usage: python app.py [train|export|web|chat]')

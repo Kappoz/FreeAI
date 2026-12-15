@@ -1,6 +1,6 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
-import io, json, math, random, string, urllib.request
+import io, json, math, random, string, struct, urllib.request
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
@@ -59,7 +59,7 @@ def model_class():
             z=self.n1(x); length=z.size(1); mask=torch.triu(torch.ones(length,length,device=z.device,dtype=torch.bool),diagonal=1)
             x=x+self.attn(z,z,z,attn_mask=mask,need_weights=False)[0]; return x+self.ff(self.n2(x))
     class TinyGPT(nn.Module):
-        def __init__(self,vocab_size,block_size=128,n_embd=128,n_head=4,n_layer=4):
+        def __init__(self,vocab_size,block_size=128,n_embd=64,n_head=4,n_layer=2):
             super().__init__(); self.block_size=block_size; self.token=nn.Embedding(vocab_size,n_embd); self.position=nn.Embedding(block_size,n_embd)
             self.blocks=nn.Sequential(*[Block(n_embd,n_head,.1) for _ in range(n_layer)]); self.norm=nn.LayerNorm(n_embd); self.head=nn.Linear(n_embd,vocab_size,bias=False); self.head.weight=self.token.weight
         def forward(self,idx):
@@ -67,7 +67,7 @@ def model_class():
     return TinyGPT
 
 def clean_text(text):
-    keep=set(string.printable)|set('áéíóúñÁÉÍÓÚÑ¿¡—–“”’€')
+    keep=set(string.printable)
     return ''.join(char if char in keep else ' ' for char in text)
 
 def download_starter_corpus():
@@ -83,7 +83,7 @@ def download_starter_corpus():
     CORPUS.write_text(SEED_TEXT+'\n\n'+clean_text(text),encoding='utf8')
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
-def train(steps=1000, callback=None):
+def train(steps=4000, callback=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
@@ -91,7 +91,7 @@ def train(steps=1000, callback=None):
     text=clean_text(CORPUS.read_text(encoding='utf8'))
     if CORPUS.read_text(encoding='utf8') != text: CORPUS.write_text(text,encoding='utf8')
     if len(text)<800: raise RuntimeError('Add more text first. The training collection should have at least 800 characters.')
-    vocab=sorted(set(text)|set(string.printable)|set('áéíóúñÁÉÍÓÚÑ¿¡—–“”’€'))
+    vocab=sorted(set(text)|set(string.printable))
     stoi={c:i for i,c in enumerate(vocab)}; ids=torch.tensor([stoi[c] for c in text],dtype=torch.long)
     if len(ids)<256: raise RuntimeError('Training collection is too short.')
     device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(ids)//4); batch_size=64 if device=='cuda' else 16
@@ -101,7 +101,7 @@ def train(steps=1000, callback=None):
     model.train()
     for step in range(steps):
         x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
-        if step%50==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
+        if step%200==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
     torch.save({'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps},CHECKPOINT)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
@@ -109,7 +109,7 @@ def best_device():
     torch,_,_=torch_modules()
     return 'cuda' if torch.cuda.is_available() else 'cpu'
 
-def generate(prompt,max_chars=500,device='cpu'):
+def generate(prompt,max_chars=120,device='cpu'):
     torch,_,_=torch_modules()
     if not CHECKPOINT.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
     if device=='cuda' and not torch.cuda.is_available(): device='cpu'
@@ -120,10 +120,31 @@ def generate(prompt,max_chars=500,device='cpu'):
     random.seed(); torch.manual_seed(random.randrange(1_000_000_000))
     with torch.no_grad():
         for _ in range(max_chars):
-            logits=model(idx[:,-saved['block_size']:])[:,-1,:]/0.85; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
+            logits=model(idx[:,-saved['block_size']:])[:,-1,:]/0.65; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
     generated=''.join(itos.get(i,'') for i in idx[0].tolist()); return generated[len(''.join(itos.get(i,'') for i in prompt_ids)):].strip()
 
 def append_training_text(text):
     DATA.mkdir(exist_ok=True)
     with CORPUS.open('a',encoding='utf8') as f: f.write('\n\n'+clean_text(text.strip())+'\n')
     return len(text)
+
+def export_vps(path=None):
+    import numpy as np
+    if not CHECKPOINT.exists(): raise RuntimeError('Train the model before exporting it.')
+    saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
+    vocab=saved['vocab']; state=saved['state']; dim=int(state['token.weight'].shape[1])
+    layers=1+max(int(k.split('.')[1]) for k in state if k.startswith('blocks.'))
+    if any(ord(ch)>127 for ch in vocab): raise RuntimeError('Train the ASCII version before exporting weights.')
+    output=Path(path) if path else DATA/'model.bin'; output.parent.mkdir(parents=True,exist_ok=True)
+    with output.open('wb') as f:
+        f.write(struct.pack('<8s6I',b'FREAI001',len(vocab),int(saved['block_size']),dim,4,layers,1))
+        f.write(bytes(ord(ch) for ch in vocab))
+        names=['token.weight','position.weight']
+        for i in range(layers):
+            prefix=f'blocks.{i}.'
+            names += [prefix+x for x in ('n1.weight','n1.bias','attn.in_proj_weight','attn.in_proj_bias','attn.out_proj.weight','attn.out_proj.bias','n2.weight','n2.bias','ff.0.weight','ff.0.bias','ff.2.weight','ff.2.bias')]
+        names += ['norm.weight','norm.bias']
+        for name in names:
+            array=state[name].detach().cpu().contiguous().numpy().astype('<f4',copy=False)
+            f.write(array.tobytes())
+    return output

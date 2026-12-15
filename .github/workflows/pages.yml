@@ -15,11 +15,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build-server:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Build lightweight Linux server
+        run: g++ -std=c++17 -O3 -ffast-math server.cpp -o freeai-server
+      - name: Save server binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: freeai-server-linux-x64
+          path: freeai-server
+          retention-days: 30
   deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4

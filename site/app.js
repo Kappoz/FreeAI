@@ -1,17 +1,38 @@
 const messagesEl=document.querySelector('#messages'),form=document.querySelector('#form'),input=document.querySelector('#input'),send=document.querySelector('#send'),statusEl=document.querySelector('#status'),modelEl=document.querySelector('#model');
-const API_BASE=location.hostname.endsWith('.github.io')?'http://127.0.0.1:8000':'';
+const onPages=location.hostname.endsWith('.github.io');
 let history=[],busy=false,useWeb=false;
+if(!onPages)document.querySelector('#connect').hidden=true;
+function apiBase(){return onPages?(localStorage.getItem('freeaiServer')||''):''}
 function addMessage(role,text,extra=''){
   const el=document.createElement('div');el.className=`msg ${role} ${extra}`;
   if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent='FREEAI';el.append(label)}
   const body=document.createElement('div');body.textContent=text;el.append(body);messagesEl.append(el);messagesEl.scrollTop=messagesEl.scrollHeight;return el;
 }
-async function check(){try{const s=await(await fetch(`${API_BASE}/api/status`)).json();modelEl.textContent=s.model;statusEl.textContent=s.training?'Learning in the background…':s.ready?'Model trained':`Untrained · ${s.characters.toLocaleString()} training characters`;document.querySelector('.live').classList.toggle('on',s.ready)}catch{statusEl.textContent='Start FreeAI on your PC to connect';modelEl.textContent='Local model'}}
+async function check(){
+  if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';modelEl.textContent='Server needed';document.querySelector('.live').classList.remove('on');return}
+  try{const s=await(await fetch(`${apiBase()}/api/status`)).json();modelEl.textContent=s.model;statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
+  catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Start the local FreeAI server';modelEl.textContent='Disconnected';document.querySelector('.live').classList.remove('on')}
+}
 check();setInterval(check,15000);
+async function wikiLookup(query){
+  const params=new URLSearchParams({action:'opensearch',search:query,limit:'1',namespace:'0',format:'json',origin:'*'});
+  const search=await(await fetch(`https://en.wikipedia.org/w/api.php?${params}`)).json();
+  if(!search[1]?.length)throw Error('No Wikipedia result found. Try a shorter topic.');
+  const title=search[1][0],p=new URLSearchParams({action:'query',prop:'extracts',exintro:'1',explaintext:'1',exchars:'1800',titles:title,format:'json',origin:'*'});
+  const result=await(await fetch(`https://en.wikipedia.org/w/api.php?${p}`)).json();const page=Object.values(result.query.pages)[0];
+  return {title,text:page.extract||'',source:`https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ','_'))}`};
+}
 async function submit(text){
-  if(busy||!text.trim())return;const content=text.trim();document.querySelector('.welcome')?.remove();addMessage('user',content);history.push({role:'user',content});input.value='';input.style.height='auto';busy=true;send.disabled=true;const wait=addMessage('assistant','Thinking…','typing');
-  try{const response=await fetch(`${API_BASE}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply})}
-  catch(e){wait.remove();addMessage('assistant',e.message,'error');history.pop()}
+  if(busy||!text.trim())return;let content=text.trim();document.querySelector('.welcome')?.remove();addMessage('user',content);input.value='';input.style.height='auto';busy=true;send.disabled=true;const wait=addMessage('assistant','Thinking…','typing');
+  try{
+    if(onPages&&content.toLowerCase().startsWith('/learn ')){
+      const article=await wikiLookup(content.slice(7).trim());const response=await fetch(`${apiBase()}/api/learn`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(article)});const data=await response.json();if(!response.ok)throw Error(data.error||'Could not save that page');wait.remove();addMessage('assistant',`Saved “${article.title}” to the VPS learning collection. ${article.source}`);return;
+    }
+    let context='';
+    if(onPages&&(useWeb||content.toLowerCase().startsWith('/web '))){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context=`${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
+    history.push({role:'user',content});
+    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
+  }catch(e){wait.remove();addMessage('assistant',e.message,'error')}
   finally{busy=false;send.disabled=false;input.focus();check()}
 }
 form.addEventListener('submit',e=>{e.preventDefault();submit(input.value)});
@@ -21,3 +42,9 @@ document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>submit
 document.querySelector('#newchat').onclick=()=>{history=[];messagesEl.innerHTML='';location.reload()};
 document.querySelector('#clear').onclick=()=>{history=[];location.reload()};
 document.querySelector('#webtoggle').onclick=e=>{e.preventDefault();useWeb=!useWeb;e.target.textContent=useWeb?'Web lookup on · click to turn off':'Use web lookup'};
+document.querySelector('#connect').onclick=()=>{
+  const current=apiBase();const address=prompt('Enter the HTTPS address of your FreeAI server (example: https://ai.example.com):',current);
+  if(address===null)return;const clean=address.trim().replace(/\/+$/,'');
+  if(!clean.startsWith('https://')){alert('The GitHub Pages site needs an HTTPS server address.');return}
+  localStorage.setItem('freeaiServer',clean);check();
+};
