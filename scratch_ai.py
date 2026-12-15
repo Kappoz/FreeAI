@@ -1,0 +1,129 @@
+"""A tiny decoder-only language model trained from random initialization."""
+from __future__ import annotations
+import io, json, math, random, string, urllib.request
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parent
+DATA=ROOT/'data'
+CORPUS=DATA/'training.txt'
+CHECKPOINT=DATA/'freeai-model.pt'
+WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
+SEED_TEXT=("""FreeAI is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
+
+Question: What is FreeAI?
+Answer: FreeAI is a small local language model. Its owner can add training text and train it again.
+
+Question: Does FreeAI use paid tokens?
+Answer: No. It runs on the owner's computer. It can use electricity and storage, but it has no per-message API bill.
+
+Question: How does a computer learn from examples?
+Answer: A neural network adjusts many numerical weights to predict patterns in its training examples. Training compares predictions with the next character and gradually reduces the error.
+
+Question: What is a neural network?
+Answer: A neural network is a computer program with adjustable numbers arranged in layers. Training changes those numbers so the program gets better at a chosen task.
+
+Question: What is a transformer?
+Answer: A transformer is a neural network architecture that uses attention to relate different parts of a sequence. Language models use it to predict what text might come next.
+
+Question: What is a training dataset?
+Answer: A training dataset is a collection of examples used to adjust a model's weights. The examples influence what the model can learn and what it may repeat.
+
+Question: Can a small model be as smart as ChatGPT?
+Answer: A small model trained on one computer has far less data and computing power than large commercial models. It is an experiment, not an equal replacement.
+
+Question: How can I teach FreeAI a topic?
+Answer: Add accurate text about the topic to the training collection, then train the model again. A few pages teach very little, so responses may still be unreliable.
+
+Question: What should I do with an incorrect answer?
+Answer: Check a reliable source. Add accurate examples to the training collection and train again, but remember that retraining does not guarantee a correct answer.
+
+Question: What does private local AI mean?
+Answer: The model runs on this computer and chat text is processed here. A web lookup sends the search request to Wikipedia when the user asks for one.
+
+Question: Is the model already trained on the whole internet?
+Answer: No. This model starts with random weights and only learns from the text its owner collects and trains on.
+""")
+
+def torch_modules():
+    try: import torch, torch.nn as nn, torch.nn.functional as F
+    except ImportError as e: raise RuntimeError('PyTorch is not installed yet. Run: pip install -r requirements.txt') from e
+    return torch,nn,F
+
+def model_class():
+    torch,nn,F=torch_modules()
+    class Block(nn.Module):
+        def __init__(self,n_embd,n_head,dropout):
+            super().__init__(); self.n1=nn.LayerNorm(n_embd); self.attn=nn.MultiheadAttention(n_embd,n_head,dropout=dropout,batch_first=True); self.n2=nn.LayerNorm(n_embd)
+            self.ff=nn.Sequential(nn.Linear(n_embd,4*n_embd),nn.GELU(),nn.Linear(4*n_embd,n_embd),nn.Dropout(dropout))
+        def forward(self,x):
+            z=self.n1(x); length=z.size(1); mask=torch.triu(torch.ones(length,length,device=z.device,dtype=torch.bool),diagonal=1)
+            x=x+self.attn(z,z,z,attn_mask=mask,need_weights=False)[0]; return x+self.ff(self.n2(x))
+    class TinyGPT(nn.Module):
+        def __init__(self,vocab_size,block_size=128,n_embd=128,n_head=4,n_layer=4):
+            super().__init__(); self.block_size=block_size; self.token=nn.Embedding(vocab_size,n_embd); self.position=nn.Embedding(block_size,n_embd)
+            self.blocks=nn.Sequential(*[Block(n_embd,n_head,.1) for _ in range(n_layer)]); self.norm=nn.LayerNorm(n_embd); self.head=nn.Linear(n_embd,vocab_size,bias=False); self.head.weight=self.token.weight
+        def forward(self,idx):
+            _,length=idx.shape; x=self.token(idx)+self.position(torch.arange(length,device=idx.device)); return self.head(self.norm(self.blocks(x)))
+    return TinyGPT
+
+def clean_text(text):
+    keep=set(string.printable)|set('áéíóúñÁÉÍÓÚÑ¿¡—–“”’€')
+    return ''.join(char if char in keep else ' ' for char in text)
+
+def download_starter_corpus():
+    print('Downloading the free WikiText-2 starter corpus (about 7 MB)...',flush=True)
+    request=urllib.request.Request(WIKITEXT_URL,headers={'User-Agent':'FreeAI/1.0 (educational local model)'})
+    with urllib.request.urlopen(request,timeout=120) as response: archive=response.read()
+    try:
+        import pyarrow.parquet as parquet
+    except ImportError as e:
+        raise RuntimeError('Install the corpus reader first: pip install -r requirements.txt') from e
+    table=parquet.read_table(io.BytesIO(archive),columns=['text'])
+    text='\n'.join(value for value in table.column('text').to_pylist() if value)
+    CORPUS.write_text(SEED_TEXT+'\n\n'+clean_text(text),encoding='utf8')
+    print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
+
+def train(steps=1000, callback=None):
+    torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
+    torch.set_num_threads(min(8,torch.get_num_threads()))
+    report=callback or (lambda message: print(message,flush=True))
+    if not CORPUS.exists(): download_starter_corpus()
+    text=clean_text(CORPUS.read_text(encoding='utf8'))
+    if CORPUS.read_text(encoding='utf8') != text: CORPUS.write_text(text,encoding='utf8')
+    if len(text)<800: raise RuntimeError('Add more text first. The training collection should have at least 800 characters.')
+    vocab=sorted(set(text)|set(string.printable)|set('áéíóúñÁÉÍÓÚÑ¿¡—–“”’€'))
+    stoi={c:i for i,c in enumerate(vocab)}; ids=torch.tensor([stoi[c] for c in text],dtype=torch.long)
+    if len(ids)<256: raise RuntimeError('Training collection is too short.')
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(ids)//4); batch_size=64 if device=='cuda' else 16
+    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    def batch():
+        starts=torch.randint(0,len(ids)-block_size-1,(batch_size,)); x=torch.stack([ids[i:i+block_size] for i in starts]).to(device); y=torch.stack([ids[i+1:i+block_size+1] for i in starts]).to(device); return x,y
+    model.train()
+    for step in range(steps):
+        x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
+        if step%50==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
+    torch.save({'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps},CHECKPOINT)
+    report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
+
+def best_device():
+    torch,_,_=torch_modules()
+    return 'cuda' if torch.cuda.is_available() else 'cpu'
+
+def generate(prompt,max_chars=500,device='cpu'):
+    torch,_,_=torch_modules()
+    if not CHECKPOINT.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
+    if device=='cuda' and not torch.cuda.is_available(): device='cpu'
+    if device=='cpu': torch.set_num_threads(min(8,torch.get_num_threads()))
+    saved=torch.load(CHECKPOINT,map_location=device,weights_only=False); vocab=saved['vocab']; stoi={c:i for i,c in enumerate(vocab)}; itos={i:c for i,c in enumerate(vocab)}
+    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
+    prompt_ids=[stoi.get(c,0) for c in prompt][-saved['block_size']:]; idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
+    random.seed(); torch.manual_seed(random.randrange(1_000_000_000))
+    with torch.no_grad():
+        for _ in range(max_chars):
+            logits=model(idx[:,-saved['block_size']:])[:,-1,:]/0.85; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
+    generated=''.join(itos.get(i,'') for i in idx[0].tolist()); return generated[len(''.join(itos.get(i,'') for i in prompt_ids)):].strip()
+
+def append_training_text(text):
+    DATA.mkdir(exist_ok=True)
+    with CORPUS.open('a',encoding='utf8') as f: f.write('\n\n'+clean_text(text.strip())+'\n')
+    return len(text)
