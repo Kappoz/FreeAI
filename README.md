@@ -36,6 +36,8 @@ Vercel Hobby is free but has monthly usage limits. Its current plan includes 4 a
 
 ## Use the web page
 
+Use the model menu in the top bar to switch between **Asteria 0** (the archived 64-wide model) and **Asteria 1-Pleiades** (the current 128-wide model). The selection is saved in that browser. Future releases can be added to the same menu when their weights are published.
+
 The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
 
 ## Local terminal

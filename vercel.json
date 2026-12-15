@@ -4,7 +4,7 @@
   "outputDirectory": "site",
   "functions": {
     "api/*.js": {
-      "includeFiles": "api/model.bin",
+      "includeFiles": "api/**/*",
       "maxDuration": 300
     }
   }

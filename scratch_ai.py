@@ -18,6 +18,9 @@ INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/r
 INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
+LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
+MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'}]
+LEGACY_MODEL_FILE=ROOT/'api'/'models'/'asteria-0.bin'
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
 Question: What is Asteria?
@@ -77,12 +80,47 @@ def model_class(n_embd=128,n_head=4,n_layer=4):
     return TinyGPT
 
 def model_name(config):
-    return 'Asteria 1-Pleiades' if config==MODEL_CONFIG else 'Asteria scratch GPT'
+    if config==MODEL_CONFIG: return 'Asteria 1-Pleiades'
+    if config==LEGACY_MODEL_CONFIG: return 'Asteria 0'
+    return 'Asteria scratch GPT'
 
 def current_model_name():
     if not CHECKPOINT.exists(): return 'Asteria scratch GPT'
     saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
     return model_name(saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2}))
+
+def model_checkpoint(model_id='asteria-1-pleiades'):
+    if model_id=='asteria-1-pleiades': return CHECKPOINT
+    if model_id!='asteria-0': raise ValueError('Choose an available Asteria model.')
+    output=DATA/'asteria-0.pt'
+    if not output.exists(): import_binary_checkpoint(LEGACY_MODEL_FILE,output)
+    return output
+
+def import_binary_checkpoint(source,output):
+    """Convert a bundled Vercel weights file into a local PyTorch checkpoint."""
+    import numpy as np
+    torch,_,_=torch_modules(); raw=source.read_bytes()
+    magic,vocab_size,block_size,dim,heads,layers,version=struct.unpack_from('<8s6I',raw)
+    if magic!=b'FREAI001' or version!=1 or dim!=64 or layers!=2:
+        raise RuntimeError('The archived Asteria 0 weights have an unsupported format.')
+    offset=struct.calcsize('<8s6I'); vocab=[chr(value) for value in raw[offset:offset+vocab_size]]; offset+=vocab_size
+    state={}
+    def take(name,shape):
+        nonlocal offset
+        count=math.prod(shape); array=np.frombuffer(raw,dtype='<f4',count=count,offset=offset).copy().reshape(shape)
+        offset+=count*4; state[name]=torch.from_numpy(array)
+    take('token.weight',(vocab_size,dim)); take('position.weight',(block_size,dim))
+    for layer in range(layers):
+        prefix=f'blocks.{layer}.'
+        for key,shape in (
+            ('n1.weight',(dim,)),('n1.bias',(dim,)),('attn.in_proj_weight',(3*dim,dim)),('attn.in_proj_bias',(3*dim,)),
+            ('attn.out_proj.weight',(dim,dim)),('attn.out_proj.bias',(dim,)),('n2.weight',(dim,)),('n2.bias',(dim,)),
+            ('ff.0.weight',(4*dim,dim)),('ff.0.bias',(4*dim,)),('ff.2.weight',(dim,4*dim)),('ff.2.bias',(dim,))): take(prefix+key,shape)
+    take('norm.weight',(dim,)); take('norm.bias',(dim,)); state['head.weight']=state['token.weight'].clone()
+    if offset!=len(raw): raise RuntimeError('The archived Asteria 0 weights are incomplete.')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    torch.save({'state':state,'vocab':vocab,'block_size':block_size,'steps':0,'trained_chars':0,'model_config':LEGACY_MODEL_CONFIG},output)
+    return output
 
 def clean_text(text):
     keep=set(string.printable)
@@ -298,15 +336,16 @@ def best_device():
     torch,_,_=torch_modules()
     return 'cuda' if torch.cuda.is_available() else 'cpu'
 
-def generate(prompt,max_chars=120,device='cpu'):
+def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades'):
     torch,_,_=torch_modules()
-    if not CHECKPOINT.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
+    checkpoint=model_checkpoint(model_id)
+    if not checkpoint.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
     if device=='cuda' and not torch.cuda.is_available(): device='cpu'
     if device=='cpu': torch.set_num_threads(min(8,torch.get_num_threads()))
-    key=(str(CHECKPOINT.resolve()),device)
+    key=(str(checkpoint.resolve()),device)
     cached=_INFERENCE_CACHE.get(key)
     if cached is None:
-        saved=torch.load(CHECKPOINT,map_location=device,weights_only=False); vocab=saved['vocab']
+        saved=torch.load(checkpoint,map_location=device,weights_only=False); vocab=saved['vocab']
         model_config=saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2})
         TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
         cached=(model,vocab,saved['block_size']); _INFERENCE_CACHE[key]=cached

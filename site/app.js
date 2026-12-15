@@ -1,7 +1,9 @@
-const messagesEl=document.querySelector('#messages'),form=document.querySelector('#form'),input=document.querySelector('#input'),send=document.querySelector('#send'),statusEl=document.querySelector('#status'),modelEl=document.querySelector('#model');
+const messagesEl=document.querySelector('#messages'),form=document.querySelector('#form'),input=document.querySelector('#input'),send=document.querySelector('#send'),statusEl=document.querySelector('#status'),modelSelect=document.querySelector('#modelSelect');
 const settingsButton=document.querySelector('#settings'),settingsOverlay=document.querySelector('#settingsOverlay'),closeSettings=document.querySelector('#closeSettings'),themeSelect=document.querySelector('#themeSelect');
 const onPages=location.hostname.endsWith('.github.io');
 let history=[],busy=false,useWeb=false;
+modelSelect.value=localStorage.getItem('asteriaModel')||'asteria-1-pleiades';
+modelSelect.addEventListener('change',()=>localStorage.setItem('asteriaModel',modelSelect.value));
 if(!onPages)document.querySelector('#connect').hidden=true;
 function applyTheme(theme){const selected=theme==='dark'?'dark':'light';document.documentElement.dataset.theme=selected;themeSelect.value=selected;localStorage.setItem('asteriaTheme',selected);document.querySelector('meta[name="theme-color"]').content=selected==='dark'?'#17131c':'#7952a6'}
 applyTheme(localStorage.getItem('asteriaTheme'));
@@ -14,13 +16,13 @@ themeSelect.addEventListener('change',()=>applyTheme(themeSelect.value));
 function apiBase(){return onPages?(localStorage.getItem('freeaiServer')||''):''}
 function addMessage(role,text,extra=''){
   const el=document.createElement('div');el.className=`msg ${role} ${extra}`;
-  if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent='ASTERIA';el.append(label)}
+  if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent=modelSelect.options[modelSelect.selectedIndex]?.textContent||'ASTERIA';el.append(label)}
   const body=document.createElement('div');body.textContent=text;el.append(body);messagesEl.append(el);messagesEl.scrollTop=messagesEl.scrollHeight;return el;
 }
 async function check(){
-  if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';modelEl.textContent='Server needed';document.querySelector('.live').classList.remove('on');return}
-  try{const s=await(await fetch(`${apiBase()}/api/status`)).json();modelEl.textContent=s.model;statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
-  catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Asteria server is offline';modelEl.textContent='Disconnected';document.querySelector('.live').classList.remove('on')}
+  if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';document.querySelector('.live').classList.remove('on');return}
+  try{const s=await(await fetch(`${apiBase()}/api/status`)).json();if(Array.isArray(s.models)&&s.models.length){const selected=modelSelect.value,available=new Set(s.models.map(m=>m.id));modelSelect.replaceChildren(...s.models.map(m=>{const option=document.createElement('option');option.value=m.id;option.textContent=m.name;return option}));modelSelect.value=available.has(selected)?selected:(available.has(s.modelId)?s.modelId:s.models[0].id)}statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
+  catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Asteria server is offline';document.querySelector('.live').classList.remove('on')}
 }
 check();setInterval(check,15000);
 async function wikiLookup(query){
@@ -40,7 +42,7 @@ async function submit(text){
     const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');let context=learned.map(a=>`${a.title}: ${a.text}`).join('\n').slice(0,1200);
     if(useWeb||content.toLowerCase().startsWith('/web ')){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context+=`\n${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
     history.push({role:'user',content});
-    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
+    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context,model:modelSelect.value})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
   }catch(e){wait.remove();addMessage('assistant',e.message,'error')}
   finally{busy=false;send.disabled=false;input.focus();check()}
 }

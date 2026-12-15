@@ -56,7 +56,7 @@ def learn_from_web(query):
         threading.Thread(target=train_update,daemon=True).start()
     return f'Added “{title}” to your local training collection ({added:,} characters). Training is starting in the background. Source: {source}'
 
-def answer(messages, use_web=False, device='cpu'):
+def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades'):
     if not messages: raise ValueError('Write a message first.')
     user_text = messages[-1]['content'].strip()
     if not user_text: raise ValueError('Write a message first.')
@@ -85,7 +85,7 @@ def answer(messages, use_web=False, device='cpu'):
     notes = notes_read().strip()
     recent='\n'.join(('Question: ' if m.get('role')=='user' else 'Answer: ')+m.get('content','') for m in messages[-7:-1] if m.get('role') in ('user','assistant'))
     prompt=SYSTEM+'\n'+(f'Private notes: {notes[-1200:]}\n' if notes else '')+recent+'\nQuestion: '+user_text+context+'\nAnswer:'
-    reply=scratch_ai.generate(prompt,max_chars=120,device=device)
+    reply=scratch_ai.generate(prompt,max_chars=120,device=device,model_id=model_id)
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]
     return reply.strip() or 'The model is still learning. Add more text with /learn topic and let training finish, then try again.'
@@ -110,8 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ready=scratch_ai.CHECKPOINT.exists()
                 chars=len(scratch_ai.CORPUS.read_text(encoding='utf8')) if scratch_ai.CORPUS.exists() else 0
-                self.send(200,{'ok':True,'model':scratch_ai.current_model_name(),'ready':ready,'training':LEARNING,'characters':chars})
-            except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','ready':False,'training':False,'characters':0})
+                self.send(200,{'ok':True,'model':scratch_ai.current_model_name(),'modelId':'asteria-1-pleiades','models':scratch_ai.MODEL_VERSIONS,'ready':ready,'training':LEARNING,'characters':chars})
+            except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','modelId':'asteria-1-pleiades','models':scratch_ai.MODEL_VERSIONS,'ready':False,'training':False,'characters':0})
             return
         path='/index.html' if self.path=='/' else self.path
         files={'/index.html':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8')}
@@ -127,7 +127,8 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get('Content-Length','0'))
             if size>100_000: raise ValueError('Message is too large.')
             payload=json.loads(self.rfile.read(size))
-            self.send(200,{'reply':answer(payload.get('messages',[]),bool(payload.get('web',False)),device='cpu')})
+            model_id=payload.get('model','asteria-1-pleiades')
+            self.send(200,{'reply':answer(payload.get('messages',[]),bool(payload.get('web',False)),device='cpu',model_id=model_id),'model':next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),'')})
         except Exception as e:
             msg=str(e) if isinstance(e,(ValueError,KeyError,RuntimeError)) else 'The local model could not answer. Check the training setup and try again.'
             self.send(503,{'error':msg})

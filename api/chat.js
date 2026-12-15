@@ -26,9 +26,10 @@ module.exports = async function handler(req, res) {
         + String(message.content || '').slice(0,1000) + '\n';
     }
     prompt += 'Answer:';
-    const m = readModel();
-    const reply = generate(prompt, 120);
-    return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name});
+    const modelId=typeof payload.model==='string'?payload.model:'asteria-1-pleiades';
+    const m = readModel(modelId);
+    const reply = generate(prompt, 120, modelId);
+    return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');
     const badRequest = message === 'Write a message first.' || message === 'Message is too large.' || message.includes('JSON');
