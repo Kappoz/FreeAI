@@ -44,6 +44,8 @@ Use the model menu in the top bar to switch between **Asteria 0** (the archived 
 
 The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
 
+The chat detects coding-related requests before generation on the website, local app, and C++ server. For other prompts it blocks common code syntax and replaces replies that still look like code with a short plain-language fallback. Words like “make” only enable code when the request also mentions a coding target such as an app, website, function, or script.
+
 ## Local terminal
 
 With a trained model, double-click **Start Asteria Terminal.bat** for a local chat session. It uses your PC GPU when PyTorch can access it and allows longer replies than the website. The model weights are the same, so GPU affects speed rather than its knowledge or answer quality. Use `/model 0` or `/model 1` to switch models, `/clear` to reset the chat, `/web question` for a Wikipedia lookup, and `/help` to see all commands. The local terminal keeps conversation history for the session; the model's short training context still limits how much it can use at once.

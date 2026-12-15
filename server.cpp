@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -81,7 +82,7 @@ struct Model {
     for(size_t v=0;v<vocab;++v)for(size_t j=0;j<d;++j)logits[v]+=token[v*d+j]*z[(n-1)*d+j];
     return logits;
   }
-  std::string generate(const std::string& prompt,size_t max_new=120) const {
+  std::string generate(const std::string& prompt,size_t max_new=120,bool allow_code=true) const {
     std::vector<int> seq; seq.reserve(block+max_new);
     for(unsigned char c:prompt){auto it=ids.find(c);seq.push_back(it==ids.end()?ids.at(' '):it->second);}
     if(seq.empty())seq.push_back(ids.at(' '));
@@ -89,8 +90,11 @@ struct Model {
     std::mt19937 rng(std::random_device{}()); std::string output;
     for(size_t step=0;step<max_new;++step) {
       std::vector<int> window(seq.end()-std::min(seq.size(),(size_t)block),seq.end()); auto logits=forward(window);
-      const float temperature=0.65f; std::vector<size_t> order(vocab); for(size_t i=0;i<vocab;++i)order[i]=i;
-      size_t k=std::min((size_t)20,(size_t)vocab); std::partial_sort(order.begin(),order.begin()+k,order.end(),[&](size_t a,size_t b){return logits[a]>logits[b];});
+      const float temperature=0.65f; std::vector<size_t> order; order.reserve(vocab);
+      const std::string blocked="`{}[];<>_#=";
+      for(size_t i=0;i<vocab;++i)if(allow_code||blocked.find((char)chars[i])==std::string::npos)order.push_back(i);
+      if(order.empty())throw std::runtime_error("No plain-text characters are available in this model.");
+      size_t k=std::min((size_t)20,order.size()); std::partial_sort(order.begin(),order.begin()+k,order.end(),[&](size_t a,size_t b){return logits[a]>logits[b];});
       float top=logits[order[0]]/temperature,total=0; std::vector<double> weights(k);
       for(size_t i=0;i<k;++i){weights[i]=std::exp((logits[order[i]]/temperature)-top);total+=weights[i];}
       std::uniform_real_distribution<double> pick(0,total); double r=pick(rng); size_t chosen=order[0];
@@ -113,6 +117,20 @@ static std::string json_string(const std::string& body,const std::string& key) {
   } return last;
 }
 static std::string escape_json(const std::string& s){std::string o;for(unsigned char c:s){if(c=='"'||c=='\\'){o+='\\';o+=(char)c;}else if(c=='\n')o+="\\n";else if(c=='\r')o+="\\r";else if(c=='\t')o+="\\t";else if(c<32)o+=' ';else o+=(char)c;}return o;}
+static bool has_word(const std::string& text,const std::string& word){size_t pos=0;while((pos=text.find(word,pos))!=std::string::npos){bool left=pos==0||!std::isalnum((unsigned char)text[pos-1]);size_t end=pos+word.size();bool right=end==text.size()||!std::isalnum((unsigned char)text[end]);if(left&&right)return true;pos=end;}return false;}
+static bool is_coding_request(const std::string& input){std::string text=input;std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return (char)std::tolower(c);});
+  for(const std::string& word:std::vector<std::string>{"code","coding","program","programming","script","function","method","class","algorithm","debug","bug","syntax","compile","python","javascript","typescript","java","rust","golang","sql","html","css","api","terminal","cli","compiler","variable","loop","software"})if(has_word(text,word))return true;
+  if(text.find("c++")!=std::string::npos||text.find("c#")!=std::string::npos||text.find("code me")!=std::string::npos)return true;
+  const std::vector<std::string> verbs={"make","write","build","create","generate","fix","implement"};
+  const std::vector<std::string> targets={"app","website","webpage","game","bot","program","script","function","class","code"};
+  for(const auto& verb:verbs){size_t start=text.find(verb);if(start==std::string::npos)continue;std::string tail=text.substr(start+verb.size(),60);for(const auto& target:targets)if(has_word(tail,target))return true;}
+  return false;
+}
+static bool looks_like_code(const std::string& input){std::string text=input;std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return (char)std::tolower(c);});
+  if(text.find("```")!=std::string::npos||text.find("console.log")!=std::string::npos||text.find("print(")!=std::string::npos)return true;
+  for(const std::string& word:std::vector<std::string>{"typescript","javascript","python","rust","golang","java","function","interface","class","const","def","async"})if(has_word(text,word))return true;
+  return false;
+}
 static std::string read_body(int fd,std::string& req){char buf[4096];size_t header_end=std::string::npos;size_t wanted=0;
   while(true){header_end=req.find("\r\n\r\n");if(header_end!=std::string::npos){size_t p=req.find("Content-Length:");if(p==std::string::npos)p=req.find("content-length:");if(p!=std::string::npos){p=req.find(':',p)+1;while(p<req.size()&&req[p]==' ')++p;wanted=std::strtoul(req.c_str()+p,nullptr,10);}if(req.size()>=header_end+4+wanted)break;}
     int n=recv(fd,buf,sizeof(buf),0);if(n<=0)break;req.append(buf,n);if(req.size()>100000)break;
@@ -147,7 +165,8 @@ int main(){
         std::string context=json_string(body,"context");
         if(context.empty()){std::ifstream learned("data/learned.txt",std::ios::binary|std::ios::ate);if(learned){size_t size=(size_t)learned.tellg();size_t take=std::min((size_t)1000,size);learned.seekg(size-take);context.resize(take);learned.read(&context[0],take);}}
         if(context.size()>48)context=context.substr(context.size()-48);
-        std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";std::string answer=model.generate(prompt);
+        std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";bool coding=is_coding_request(text);std::string answer=model.generate(prompt,120,coding);
+        if(!coding&&looks_like_code(answer))answer="I'm still learning to answer that clearly in plain language.";
         respond(fd,200,"{\"reply\":\""+escape_json(answer)+"\"}",origin);close(fd);continue;}
       respond(fd,404,"{\"error\":\"Not found\"}",origin);close(fd);
     }
