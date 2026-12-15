@@ -26,10 +26,10 @@ if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) { throw 'Install Py
 $python = Join-Path $installRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path $python)) {
     & py -3 -m venv (Join-Path $installRoot '.venv')
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create Asteria’s Python environment.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create Asteria Python environment.' }
 }
 & $python -m pip install -r (Join-Path $installRoot 'requirements.txt')
-if ($LASTEXITCODE -ne 0) { throw 'Could not install Asteria’s Python requirements.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not install Asteria Python requirements.' }
 
 $torchReady = $false
 try { & $python -c 'import torch' *> $null; $torchReady = ($LASTEXITCODE -eq 0) } catch { $torchReady = $false }
