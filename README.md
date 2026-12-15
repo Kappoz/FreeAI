@@ -20,6 +20,10 @@ This is not a ChatGPT or Claude replacement. The current model is tiny and its r
 
 The training corpus is derived from WikiText-2 and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md). Training time depends on your PC and number of steps. The default is 4,000 steps.
 
+### Continuous training and publishing
+
+After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 total steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
+
 ## Deploy to Vercel
 
 1. Push this repository to GitHub.

@@ -160,5 +160,6 @@ if __name__=='__main__':
     if cmd=='web': web()
     elif cmd=='chat': cli()
     elif cmd=='train': scratch_ai.train()
+    elif cmd=='train-forever': scratch_ai.train_forever()
     elif cmd=='export': print('Exported server weights to',scratch_ai.export_vps())
-    else: print('Usage: python app.py [train|export|web|chat]')
+    else: print('Usage: python app.py [train|train-forever|export|web|chat]')

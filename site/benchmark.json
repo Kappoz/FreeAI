@@ -1,0 +1,6 @@
+{
+  "model": "FreeAI scratch GPT",
+  "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
+  "latest": null,
+  "history": []
+}

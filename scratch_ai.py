@@ -1,6 +1,7 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
-import io, json, math, random, shutil, string, struct, urllib.request
+import io, json, math, random, shutil, string, struct, subprocess, urllib.request
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 
@@ -107,6 +108,96 @@ def train(steps=4000, callback=None):
     payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps}
     torch.save(payload,CHECKPOINT)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
+
+def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
+    """Resume training forever; checkpoint locally and periodically publish weights + validation metrics."""
+    torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
+    torch.set_num_threads(min(8,torch.get_num_threads()))
+    report=callback or (lambda message: print(message,flush=True))
+    if not CORPUS.exists(): download_starter_corpus()
+    text=clean_text(CORPUS.read_text(encoding='utf8'))
+    vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
+    ids=torch.tensor([stoi[c] for c in text],dtype=torch.long)
+    if len(ids)<1000: raise RuntimeError('The training collection is too short for a train/validation split.')
+    split=max(1,int(len(ids)*.95)); train_ids,valid_ids=ids[:split],ids[split:]
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4); batch_size=64 if device=='cuda' else 16
+    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    step=0
+    if CHECKPOINT.exists():
+        saved=torch.load(CHECKPOINT,map_location=device,weights_only=False)
+        if saved.get('vocab')==vocab and saved.get('block_size')==block_size:
+            model.load_state_dict(saved['state']); step=int(saved.get('step',saved.get('steps',0)))
+            if saved.get('optimizer'): opt.load_state_dict(saved['optimizer'])
+            report(f'Resuming from step {step:,} · {device.upper()}')
+        else: report('Existing checkpoint does not match the training text; starting a new run.')
+    else: report(f'Starting continuous training · {device.upper()}')
+
+    def batch(source):
+        starts=torch.randint(0,len(source)-block_size-1,(batch_size,))
+        x=torch.stack([source[i:i+block_size] for i in starts]).to(device)
+        y=torch.stack([source[i+1:i+block_size+1] for i in starts]).to(device)
+        return x,y
+
+    def validation_loss():
+        model.eval(); losses=[]
+        with torch.no_grad():
+            for _ in range(8):
+                x,y=batch(valid_ids); logits=model(x)
+                losses.append(float(F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)).item()))
+        model.train(); return sum(losses)/len(losses)
+
+    def save_checkpoint(last_loss):
+        payload={'state':model.cpu().state_dict(),'optimizer':opt.state_dict(),'vocab':vocab,'block_size':block_size,
+                 'trained_chars':len(text),'steps':step,'step':step,'training_loss':float(last_loss)}
+        temporary=CHECKPOINT.with_suffix('.pt.tmp'); torch.save(payload,temporary); temporary.replace(CHECKPOINT); model.to(device)
+        val=validation_loss()
+        report_row={'step':step,'saved_at':datetime.now(timezone.utc).isoformat(),'training_loss':float(last_loss),
+                    'validation_loss':val,'validation_metric':'character-level cross-entropy (nats/character)',
+                    'training_characters':len(text),'device':device.upper()}
+        latest=DATA/'benchmark-latest.json'; latest.write_text(json.dumps(report_row,indent=2)+'\n',encoding='utf8')
+        report(f'Checkpoint · step {step:,} · train loss {last_loss:.3f} · validation loss {val:.3f}')
+        return report_row
+
+    def publish(row):
+        export_vps()
+        public_file=ROOT/'site'/'benchmark.json'; history=[]
+        if public_file.exists():
+            try: history=json.loads(public_file.read_text(encoding='utf8')).get('history',[])
+            except (ValueError,OSError): history=[]
+        history=(history+[row])[-100:]
+        public_file.write_text(json.dumps({'model':'FreeAI scratch GPT','note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
+        try:
+            subprocess.run(['git','add','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
+            status=subprocess.run(['git','diff','--cached','--quiet'],cwd=ROOT,capture_output=True)
+            if status.returncode==0:
+                report('No public changes to deploy.')
+                return
+            subprocess.run(['git','commit','--only','-m',f"training: publish step {step}",'--','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
+            subprocess.run(['git','push','origin','main'],cwd=ROOT,check=True,capture_output=True,text=True)
+            report(f'Published step {step:,} and benchmark to GitHub; Vercel will deploy it, then training continues.')
+        except (OSError,subprocess.CalledProcessError) as e:
+            detail=getattr(e,'stderr','') or str(e)
+            report(f'Publish failed; training continues. Check GitHub sign-in/network: {detail[-500:]}')
+
+    model.train(); last_loss=float('nan'); last_row=None
+    report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps · Ctrl+C saves and publishes before stopping.')
+    try:
+        while True:
+            x,y=batch(train_ids); logits=model(x)
+            loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True)
+            loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
+            step+=1; last_loss=float(loss.item())
+            if step%200==0: report(f'Training step {step:,} · loss {last_loss:.3f} · {device.upper()}')
+            if step%checkpoint_every==0:
+                last_row=save_checkpoint(last_loss)
+            if step%publish_every==0:
+                if last_row is None or last_row['step']!=step: last_row=save_checkpoint(last_loss)
+                publish(last_row)
+    except KeyboardInterrupt:
+        if math.isnan(last_loss): last_loss=0.0
+        last_row=save_checkpoint(last_loss)
+        publish(last_row)
+        report('Continuous training stopped by you after saving and publishing the latest checkpoint.')
 
 def best_device():
     torch,_,_=torch_modules()
