@@ -128,8 +128,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ready=scratch_ai.CHECKPOINT.exists()
                 chars=len(scratch_ai.CORPUS.read_text(encoding='utf8')) if scratch_ai.CORPUS.exists() else 0
-                self.send(200,{'ok':True,'model':scratch_ai.current_model_name(),'modelId':'asteria-1-pleiades','models':scratch_ai.MODEL_VERSIONS,'ready':ready,'training':LEARNING,'characters':chars})
-            except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','modelId':'asteria-1-pleiades','models':scratch_ai.MODEL_VERSIONS,'ready':False,'training':False,'characters':0})
+                self.send(200,{'ok':True,'model':scratch_ai.current_model_name(),'modelId':'asteria-1-pleiades','models':scratch_ai.available_models(),'ready':ready,'training':LEARNING,'characters':chars})
+            except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','modelId':'asteria-1-pleiades','models':scratch_ai.available_models(),'ready':False,'training':False,'characters':0})
             return
         path='/index.html' if self.path=='/' else self.path
         files={'/index.html':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8')}
@@ -176,7 +176,7 @@ def cli():
     def model_name():
         return next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),model_id)
     def show_help():
-        print('  /model [0|1]   Switch between Asteria 0 and 1-Pleiades')
+        print('  /model [0|1|2] Switch between available Asteria models')
         print('  /clear         Start a fresh conversation')
         print('  /web question  Look up a topic on Wikipedia, then ask about it')
         print('  /learn topic   Add a Wikipedia summary to local training data')
@@ -203,7 +203,9 @@ def cli():
                 model_id='asteria-0'; print('Switched to '+model_name())
             elif choice in ('1','asteria-1','asteria-1-pleiades','pleiades'):
                 model_id='asteria-1-pleiades'; print('Switched to '+model_name())
-            else: print('Use /model 0 or /model 1.')
+            elif choice in ('2','asteria-1-instruct','instruct') and any(m['id']=='asteria-1-instruct' for m in scratch_ai.available_models()):
+                model_id='asteria-1-instruct'; print('Switched to '+model_name())
+            else: print('Use /model 0 or /model 1; use /model 2 after an instruction candidate is available.')
             continue
         history.append({'role':'user','content':text})
         try:
@@ -220,4 +222,6 @@ if __name__=='__main__':
     elif cmd=='train': scratch_ai.train()
     elif cmd=='train-forever': scratch_ai.train_forever()
     elif cmd=='export': print('Exported server weights to',scratch_ai.export_vps())
-    else: print('Usage: python app.py [train|train-forever|export|web|chat]')
+    elif cmd=='finetune': scratch_ai.fine_tune_instructions()
+    elif cmd=='export-instruct': print('Exported instruction candidate to',scratch_ai.export_instruction_candidate())
+    else: print('Usage: python app.py [train|train-forever|finetune|export|export-instruct|web|chat]')

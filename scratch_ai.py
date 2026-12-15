@@ -9,6 +9,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'data'
 CORPUS=DATA/'training.txt'
 CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
+INSTRUCT_CHECKPOINT=DATA/'asteria-1-instruct.pt'
 _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
 CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
@@ -19,7 +20,8 @@ INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
-MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'}]
+MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
+                {'id':'asteria-1-instruct','name':'Asteria 1-Pleiades Instruct'}]
 LEGACY_MODEL_FILE=ROOT/'api'/'models'/'asteria-0.bin'
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
@@ -89,9 +91,15 @@ def current_model_name():
     saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
     return model_name(saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2}))
 
+def available_models():
+    return [model for model in MODEL_VERSIONS
+            if model['id']!='asteria-1-instruct' or INSTRUCT_CHECKPOINT.exists() or (ROOT/'api'/'models'/'asteria-1-instruct.bin').exists()]
+
 def model_checkpoint(model_id='asteria-1-pleiades'):
     if model_id=='asteria-1-pleiades':
         output=CHECKPOINT; source=ROOT/'api'/'model.bin'
+    elif model_id=='asteria-1-instruct':
+        output=INSTRUCT_CHECKPOINT; source=ROOT/'api'/'models'/'asteria-1-instruct.bin'
     elif model_id=='asteria-0':
         output=DATA/'asteria-0.pt'; source=LEGACY_MODEL_FILE
     else: raise ValueError('Choose an available Asteria model.')
@@ -335,6 +343,82 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         publish(last_row)
         report('Continuous training stopped by you after saving and publishing the latest checkpoint.')
 
+def fine_tune_instructions(steps=3000, callback=None):
+    """Instruction-tune a copy of Pleiades on short coding Q&A pairs."""
+    torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
+    torch.set_num_threads(min(8,torch.get_num_threads()))
+    report=callback or (lambda message: print(message,flush=True))
+    if not CHECKPOINT.exists(): model_checkpoint('asteria-1-pleiades')
+    if not CHECKPOINT.exists(): raise RuntimeError('Train Asteria 1 first; its checkpoint is missing.')
+    if not INSTRUCT_TEXT.exists():
+        _,examples=prepare_instruction_dataset()
+        report(f'Prepared {examples:,} coding instruction examples.')
+    source=INSTRUCT_TEXT.read_text(encoding='utf8')
+    saved=torch.load(CHECKPOINT,map_location='cpu',weights_only=False)
+    vocab=saved['vocab']; stoi={char:index for index,char in enumerate(vocab)}
+    block_size=int(saved['block_size']); model_config=saved.get('model_config',MODEL_CONFIG.copy())
+    pairs=[]
+    for sample in source.split('\n\n'):
+        if not sample.startswith('Question: ') or '\nAnswer:' not in sample: continue
+        question,answer=sample[len('Question: '):].split('\nAnswer:',1)
+        question=clean_text(' '.join(question.split()))[:52]
+        answer=clean_text(' '.join(answer.split()))
+        if len(question)<3 or len(answer)<8: continue
+        prompt='Question: '+question+'\nAnswer:'
+        answer=answer[:max(0,block_size-len(prompt))]
+        if len(answer)<8: continue
+        ids=[stoi.get(char,0) for char in prompt+answer]
+        pairs.append((ids,len(prompt)))
+    if len(pairs)<100: raise RuntimeError('Not enough short coding Q&A examples for instruction tuning.')
+    random.Random(42).shuffle(pairs)
+    split=max(1,int(len(pairs)*0.95)); train_pairs,valid_pairs=pairs[:split],pairs[split:]
+    model_class_fn=model_class(**model_config)
+    model=model_class_fn(len(vocab),block_size=block_size)
+    model.load_state_dict(saved['state'])
+    device='cuda' if torch.cuda.is_available() else 'cpu'; model=model.to(device)
+    optimizer=torch.optim.AdamW(model.parameters(),lr=2e-5,weight_decay=0.01)
+    batch_size=32 if device=='cuda' else 8
+
+    def batch(rows):
+        picked=[rows[index] for index in torch.randint(0,len(rows),(batch_size,)).tolist()]
+        xs=torch.zeros((batch_size,block_size),dtype=torch.long)
+        ys=torch.zeros((batch_size,block_size),dtype=torch.long)
+        masks=torch.zeros((batch_size,block_size),dtype=torch.float32)
+        for row,(ids,prompt_len) in enumerate(picked):
+            length=min(block_size,len(ids)-1)
+            xs[row,:length]=torch.tensor(ids[:length],dtype=torch.long)
+            ys[row,:length]=torch.tensor(ids[1:length+1],dtype=torch.long)
+            masks[row,max(0,prompt_len-1):length]=1.0
+        return xs.to(device),ys.to(device),masks.to(device)
+
+    def batch_loss():
+        x,y,mask=batch(valid_pairs)
+        logits=model(x); losses=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1),reduction='none').view_as(mask)
+        return (losses*mask).sum()/mask.sum().clamp_min(1.0)
+
+    best_validation=float('inf'); model.train()
+    report(f'Instruction-tuning a copy · {len(train_pairs):,} training pairs · {device.upper()} · original Pleiades checkpoint is preserved.')
+    for step in range(1,steps+1):
+        x,y,mask=batch(train_pairs); logits=model(x)
+        losses=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1),reduction='none').view_as(mask)
+        loss=(losses*mask).sum()/mask.sum().clamp_min(1.0)
+        optimizer.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); optimizer.step()
+        if step%100==0 or step==steps:
+            model.eval()
+            with torch.no_grad(): validation=float(batch_loss().item())
+            model.train()
+            if validation<best_validation:
+                best_validation=validation
+                payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,
+                         'trained_chars':saved.get('trained_chars',0),'steps':step,'step':step,
+                         'model_config':model_config,'fine_tuned_from':'Asteria 1-Pleiades',
+                         'fine_tune_dataset':'filtered Python/TypeScript instruction examples',
+                         'instruction_validation_loss':validation}
+                temporary=INSTRUCT_CHECKPOINT.with_suffix('.pt.tmp'); torch.save(payload,temporary); temporary.replace(INSTRUCT_CHECKPOINT); model.to(device)
+            if step%500==0 or step==steps: report(f'Instruction tune {step}/{steps} · train loss {loss.item():.3f} · validation loss {validation:.3f} · {device.upper()}')
+    _INFERENCE_CACHE.clear()
+    report(f'Candidate saved to {INSTRUCT_CHECKPOINT}. Pleiades is unchanged; compare both before publishing the candidate.')
+
 def best_device():
     torch,_,_=torch_modules()
     return 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -365,10 +449,11 @@ def append_training_text(text):
     with CORPUS.open('a',encoding='utf8') as f: f.write('\n\n'+clean_text(text.strip())+'\n')
     return len(text)
 
-def export_vps(path=None):
+def export_vps(path=None,checkpoint=None):
     import numpy as np
-    if not CHECKPOINT.exists(): raise RuntimeError('Train the model before exporting it.')
-    saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
+    checkpoint=Path(checkpoint) if checkpoint else CHECKPOINT
+    if not checkpoint.exists(): raise RuntimeError('Train the model before exporting it.')
+    saved=torch_modules()[0].load(checkpoint,map_location='cpu',weights_only=False)
     vocab=saved['vocab']; state=saved['state']; dim=int(state['token.weight'].shape[1])
     layers=1+max(int(k.split('.')[1]) for k in state if k.startswith('blocks.'))
     if any(ord(ch)>127 for ch in vocab): raise RuntimeError('Train the ASCII version before exporting weights.')
@@ -387,3 +472,7 @@ def export_vps(path=None):
     if path is None and (ROOT/'api').is_dir():
         shutil.copyfile(output,ROOT/'api'/'model.bin')
     return output
+
+def export_instruction_candidate():
+    output=ROOT/'api'/'models'/'asteria-1-instruct.bin'
+    return export_vps(path=output,checkpoint=INSTRUCT_CHECKPOINT)
