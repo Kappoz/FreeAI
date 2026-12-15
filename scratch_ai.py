@@ -11,8 +11,8 @@ CORPUS=DATA/'training.txt'
 CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
 _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
-CODING_DATASET=ROOT/'datasets'/'coding_basics.txt'
-CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
+CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
+LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
 Question: What is Asteria?
@@ -89,16 +89,19 @@ def download_starter_corpus():
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
 def include_coding_dataset():
-    """Append the bundled, original multi-language coding examples once."""
+    """Append the bundled, original multi-language coding packs once."""
     if not CORPUS.exists(): download_starter_corpus()
     existing=CORPUS.read_text(encoding='utf8')
     if CODING_MARKER in existing: return
-    if not CODING_DATASET.exists():
-        raise RuntimeError(f'Missing bundled coding dataset: {CODING_DATASET}')
-    coding=clean_text(CODING_DATASET.read_text(encoding='utf8'))
+    files=sorted((ROOT/'datasets').glob('coding_*.txt'))
+    if LEGACY_CODING_MARKER in existing:
+        files=[path for path in files if path.name!='coding_basics.txt']
+    if not files: raise RuntimeError(f'No coding dataset files found in {ROOT / "datasets"}')
+    coding='\n\n'.join(f'Dataset pack: {path.stem}\n'+path.read_text(encoding='utf8') for path in files)
+    coding=clean_text(coding)
     with CORPUS.open('a',encoding='utf8') as f:
         f.write(CODING_MARKER+coding+'\n')
-    print(f'Added original coding examples ({len(coding):,} characters) to the local training corpus.',flush=True)
+    print(f'Added {len(files)} original coding dataset packs ({len(coding):,} characters) to the local training corpus.',flush=True)
 
 def train(steps=4000, callback=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
@@ -108,7 +111,10 @@ def train(steps=4000, callback=None):
     text=clean_text(CORPUS.read_text(encoding='utf8'))
     if CORPUS.read_text(encoding='utf8') != text: CORPUS.write_text(text,encoding='utf8')
     if len(text)<800: raise RuntimeError('Add more text first. The training collection should have at least 800 characters.')
-    general_text,coding_text=text.split(CODING_MARKER,1)
+    dataset_markers=[marker for marker in (LEGACY_CODING_MARKER,CODING_MARKER) if marker in text]
+    if not dataset_markers: raise RuntimeError('The coding dataset marker is missing from the training corpus.')
+    marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
+    general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
     coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
@@ -140,7 +146,10 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     report=callback or (lambda message: print(message,flush=True))
     include_coding_dataset()
     text=clean_text(CORPUS.read_text(encoding='utf8'))
-    general_text,coding_text=text.split(CODING_MARKER,1)
+    dataset_markers=[marker for marker in (LEGACY_CODING_MARKER,CODING_MARKER) if marker in text]
+    if not dataset_markers: raise RuntimeError('The coding dataset marker is missing from the training corpus.')
+    marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
+    general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
     coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)

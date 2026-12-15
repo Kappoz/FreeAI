@@ -1,0 +1,34 @@
+Dataset pack: Go and Rust examples. These are original short examples.
+
+Question: In Go, return a copy of a slice in reverse order.
+Answer:
+func Reverse(values []int) []int {
+    result := make([]int, len(values))
+    for i, value := range values {
+        result[len(values)-1-i] = value
+    }
+    return result
+}
+
+Question: In Go, close a file after opening it.
+Answer:
+file, err := os.Open(path)
+if err != nil {
+    return err
+}
+defer file.Close()
+
+Question: In Rust, safely parse an integer from text.
+Answer:
+fn parse_number(text: &str) -> Result<i32, std::num::ParseIntError> {
+    text.parse::<i32>()
+}
+
+Question: In Rust, borrow a string without taking ownership.
+Answer:
+fn greet(name: &str) -> String {
+    format!("Hello, {}", name)
+}
+
+Question: What does a Go error return value help a caller do?
+Answer: It lets the caller check whether an operation failed and decide how to handle the failure explicitly.

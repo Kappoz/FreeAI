@@ -1,0 +1,30 @@
+Dataset pack: C and C++ examples. These are original short examples.
+
+Question: In C++, reverse a vector of integers in place.
+Answer:
+#include <algorithm>
+#include <vector>
+
+std::reverse(values.begin(), values.end());
+
+Question: In C++, use a unique pointer to own an object.
+Answer:
+#include <memory>
+
+auto item = std::make_unique<int>(42);
+
+Question: In C, copy a string into a bounded buffer and check the result.
+Answer:
+if (snprintf(buffer, sizeof buffer, "%s", source) >= (int)sizeof buffer) {
+    return -1;
+}
+
+Question: In C, allocate an array and check allocation failure.
+Answer:
+int *values = malloc(count * sizeof *values);
+if (values == NULL) {
+    return -1;
+}
+
+Question: Why should C and C++ programs check array bounds?
+Answer: An out-of-bounds access can corrupt memory or crash the program. Check indexes before reading or writing an array.

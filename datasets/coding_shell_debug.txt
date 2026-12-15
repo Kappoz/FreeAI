@@ -1,0 +1,18 @@
+Dataset pack: shell commands, debugging, and safe development habits. These are original short examples.
+
+Question: Write a shell command to find Python files under the current folder.
+Answer:
+find . -type f -name '*.py'
+
+Question: Write a shell command that searches logs for the word ERROR.
+Answer:
+grep -n 'ERROR' app.log
+
+Question: How should you debug a function that returns the wrong value?
+Answer: Reproduce the issue with a small input, inspect intermediate values, compare expected and actual results, then add a test for the fixed case.
+
+Question: Why should passwords not be written directly into source code?
+Answer: Source code may be shared or committed. Read secrets from protected environment settings and rotate any secret that was exposed.
+
+Question: What is a regression test?
+Answer: A regression test checks that a bug which was fixed does not return after later changes.

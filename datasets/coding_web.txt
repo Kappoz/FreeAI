@@ -1,0 +1,28 @@
+Dataset pack: HTML, CSS, and accessible web UI. These are original short examples.
+
+Question: Write an accessible HTML button that submits a form.
+Answer:
+<button type="submit">Send message</button>
+
+Question: Write HTML for an input with a visible label.
+Answer:
+<label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email">
+
+Question: In CSS, make an image fit its container without stretching.
+Answer:
+img {
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+Question: In CSS, add a visible keyboard focus outline.
+Answer:
+:focus-visible {
+  outline: 3px solid rebeccapurple;
+  outline-offset: 2px;
+}
+
+Question: Why should a web form have labels?
+Answer: Labels explain each field and help assistive technology identify it. Connect a label to its input with matching for and id values.

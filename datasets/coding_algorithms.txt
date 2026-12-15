@@ -1,0 +1,52 @@
+Dataset pack: algorithms and data structures. These are original short examples.
+
+Question: In Python, implement binary search on a sorted list. Return the index or -1.
+Answer:
+def binary_search(values, target):
+    low, high = 0, len(values) - 1
+    while low <= high:
+        middle = (low + high) // 2
+        if values[middle] == target:
+            return middle
+        if values[middle] < target:
+            low = middle + 1
+        else:
+            high = middle - 1
+    return -1
+
+Question: In Python, implement merge sort for a list of numbers.
+Answer:
+def merge_sort(values):
+    if len(values) < 2:
+        return values[:]
+    middle = len(values) // 2
+    left = merge_sort(values[:middle])
+    right = merge_sort(values[middle:])
+    result = []
+    while left and right:
+        result.append(left.pop(0) if left[0] <= right[0] else right.pop(0))
+    return result + left + right
+
+Question: In Python, return the first repeated item in a list, or None.
+Answer:
+def first_repeat(items):
+    seen = set()
+    for item in items:
+        if item in seen:
+            return item
+        seen.add(item)
+    return None
+
+Question: In Python, create a queue using collections.deque.
+Answer:
+from collections import deque
+
+queue = deque()
+queue.append("job")
+next_job = queue.popleft()
+
+Question: In Python, count how often each item appears.
+Answer:
+from collections import Counter
+
+counts = Counter(["red", "blue", "red"])

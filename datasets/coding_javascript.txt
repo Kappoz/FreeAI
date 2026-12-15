@@ -1,0 +1,35 @@
+Dataset pack: JavaScript, browser, and Node.js examples. These are original short examples.
+
+Question: In JavaScript, debounce a function using a timer.
+Answer:
+function debounce(callback, delay) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => callback(...args), delay);
+  };
+}
+
+Question: In JavaScript, create a button that updates a message when clicked.
+Answer:
+const button = document.querySelector("#save");
+const message = document.querySelector("#message");
+button.addEventListener("click", () => {
+  message.textContent = "Saved";
+});
+
+Question: In JavaScript, remove completed tasks from an array.
+Answer:
+const activeTasks = tasks.filter((task) => !task.done);
+
+Question: In Node.js, read a UTF-8 file asynchronously.
+Answer:
+import { readFile } from "node:fs/promises";
+
+const text = await readFile("notes.txt", "utf8");
+
+Question: In JavaScript, validate that a value is a nonempty string.
+Answer:
+function isNonemptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}

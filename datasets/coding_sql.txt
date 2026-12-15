@@ -1,0 +1,29 @@
+Dataset pack: SQL queries and database basics. These are original short examples.
+
+Question: Write SQL to find products with fewer than five items in stock.
+Answer:
+SELECT id, name, stock
+FROM products
+WHERE stock < 5
+ORDER BY stock ASC;
+
+Question: Write SQL to join orders with customer names.
+Answer:
+SELECT orders.id, customers.name
+FROM orders
+JOIN customers ON customers.id = orders.customer_id;
+
+Question: Write SQL that counts only paid orders.
+Answer:
+SELECT COUNT(*)
+FROM orders
+WHERE status = 'paid';
+
+Question: Why use a parameterized SQL query?
+Answer: Parameters keep user input separate from SQL syntax, which helps prevent SQL injection and handles values safely.
+
+Question: Write SQL to update a user's display name by id.
+Answer:
+UPDATE users
+SET display_name = ?
+WHERE id = ?;

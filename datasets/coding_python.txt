@@ -1,0 +1,34 @@
+Dataset pack: Python functions, data handling, and tests. These are original short examples.
+
+Question: In Python, safely convert text to an integer and return None if invalid.
+Answer:
+def parse_integer(text):
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+Question: In Python, write a generator that yields lines from a UTF-8 file.
+Answer:
+def lines_from(path):
+    with open(path, encoding="utf-8") as file:
+        for line in file:
+            yield line.rstrip("\n")
+
+Question: In Python, sort people by their age field.
+Answer:
+people = [{"name": "Mia", "age": 14}, {"name": "Leo", "age": 16}]
+ordered = sorted(people, key=lambda person: person["age"])
+
+Question: In Python, write a basic unit test for an add function.
+Answer:
+import unittest
+
+class AddTests(unittest.TestCase):
+    def test_adds_two_numbers(self):
+        self.assertEqual(add(2, 3), 5)
+
+Question: In Python, make a function return a new list with each number doubled.
+Answer:
+def doubled(numbers):
+    return [number * 2 for number in numbers]

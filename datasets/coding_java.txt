@@ -1,0 +1,24 @@
+Dataset pack: Java and object-oriented programming examples. These are original short examples.
+
+Question: In Java, define a record for a point with x and y coordinates.
+Answer:
+record Point(double x, double y) {}
+
+Question: In Java, return a new list containing only positive integers.
+Answer:
+List<Integer> positives = numbers.stream()
+    .filter(number -> number > 0)
+    .toList();
+
+Question: In Java, safely look up a value in a map.
+Answer:
+String value = settings.getOrDefault("theme", "light");
+
+Question: In Java, use try-with-resources to read a file.
+Answer:
+try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+    return reader.lines().toList();
+}
+
+Question: In Java, describe encapsulation.
+Answer: Encapsulation keeps an object's state private and exposes clear methods for reading or changing it. This helps protect invariants.
