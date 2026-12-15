@@ -29,7 +29,7 @@ def server_url():
 def main():
     try: base=server_url()
     except Exception as e: print(e);return
-    print('FreeAI remote terminal · /learn topic · /web question · /server · /exit')
+    print('Asteria remote terminal · /learn topic · /web question · /server · /exit')
     history=[]
     while True:
         try:text=input('\nYou: ').strip()
@@ -42,13 +42,13 @@ def main():
                 if not new.startswith('https://'):raise ValueError('Use HTTPS.')
                 SETTINGS.write_text(new,encoding='utf8');base=new;print('Server address saved.');continue
             if text.lower().startswith('/learn '):
-                article=wiki(text[7:].strip());result=request_json(base+'/api/learn',article);print('\nFreeAI: '+result.get('reply','Saved.'));continue
+                article=wiki(text[7:].strip());result=request_json(base+'/api/learn',article);print('\nAsteria: '+result.get('reply','Saved.'));continue
             context=''
             if text.lower().startswith('/web '):
                 article=wiki(text[5:].strip());context=f"{article['title']}: {article['text']} Source: {article['source']}";text=text[5:].strip()
             history.append({'role':'user','content':text})
             result=request_json(base+'/api/chat',{'messages':history[-8:],'context':context})
-            reply=result.get('reply',result.get('error','No reply.'));print('\nFreeAI: '+reply);history.append({'role':'assistant','content':reply})
-        except Exception as e:print('\nFreeAI:',e)
+            reply=result.get('reply',result.get('error','No reply.'));print('\nAsteria: '+reply);history.append({'role':'assistant','content':reply})
+        except Exception as e:print('\nAsteria:',e)
 
 if __name__=='__main__':main()

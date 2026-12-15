@@ -5,13 +5,13 @@ if(!onPages)document.querySelector('#connect').hidden=true;
 function apiBase(){return onPages?(localStorage.getItem('freeaiServer')||''):''}
 function addMessage(role,text,extra=''){
   const el=document.createElement('div');el.className=`msg ${role} ${extra}`;
-  if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent='FREEAI';el.append(label)}
+  if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent='ASTERIA';el.append(label)}
   const body=document.createElement('div');body.textContent=text;el.append(body);messagesEl.append(el);messagesEl.scrollTop=messagesEl.scrollHeight;return el;
 }
 async function check(){
   if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';modelEl.textContent='Server needed';document.querySelector('.live').classList.remove('on');return}
   try{const s=await(await fetch(`${apiBase()}/api/status`)).json();modelEl.textContent=s.model;statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
-  catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Start the local FreeAI server';modelEl.textContent='Disconnected';document.querySelector('.live').classList.remove('on')}
+  catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Asteria server is offline';modelEl.textContent='Disconnected';document.querySelector('.live').classList.remove('on')}
 }
 check();setInterval(check,15000);
 async function wikiLookup(query){
@@ -43,7 +43,7 @@ document.querySelector('#newchat').onclick=()=>{history=[];messagesEl.innerHTML=
 document.querySelector('#clear').onclick=()=>{history=[];location.reload()};
 document.querySelector('#webtoggle').onclick=e=>{e.preventDefault();useWeb=!useWeb;e.target.textContent=useWeb?'Web lookup on · click to turn off':'Use web lookup'};
 document.querySelector('#connect').onclick=()=>{
-  const current=apiBase();const address=prompt('Enter the HTTPS address of your FreeAI server (example: https://ai.example.com):',current);
+  const current=apiBase();const address=prompt('Enter the HTTPS address of your Asteria server (example: https://ai.example.com):',current);
   if(address===null)return;const clean=address.trim().replace(/\/+$/,'');
   if(!clean.startsWith('https://')){alert('The GitHub Pages site needs an HTTPS server address.');return}
   localStorage.setItem('freeaiServer',clean);check();

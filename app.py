@@ -110,8 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ready=scratch_ai.CHECKPOINT.exists()
                 chars=len(scratch_ai.CORPUS.read_text(encoding='utf8')) if scratch_ai.CORPUS.exists() else 0
-                self.send(200,{'ok':True,'model':'FreeAI scratch GPT','ready':ready,'training':LEARNING,'characters':chars})
-            except Exception: self.send(200,{'ok':True,'model':'FreeAI scratch GPT','ready':False,'training':False,'characters':0})
+                self.send(200,{'ok':True,'model':'Asteria scratch GPT','ready':ready,'training':LEARNING,'characters':chars})
+            except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','ready':False,'training':False,'characters':0})
             return
         path='/index.html' if self.path=='/' else self.path
         files={'/index.html':('index.html','text/html; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8')}
@@ -135,14 +135,14 @@ class Handler(BaseHTTPRequestHandler):
 def web():
     host,port=os.getenv('HOST','127.0.0.1'),int(os.getenv('PORT','8000'))
     server=ThreadingHTTPServer((host,port),Handler)
-    print(f'FreeAI is ready at http://{host}:{port}  (Ctrl+C to stop)')
+    print(f'Asteria is ready at http://{host}:{port}  (Ctrl+C to stop)')
     try: server.serve_forever()
-    except KeyboardInterrupt: print('\nFreeAI stopped.')
+    except KeyboardInterrupt: print('\nAsteria stopped.')
     finally: server.server_close()
 
 def cli():
     history=[]
-    print('FreeAI scratch GPT · /learn topic · /web question · /remember note · /forget · /exit')
+    print('Asteria scratch GPT · /learn topic · /web question · /remember note · /forget · /exit')
     while True:
         try: text=input('\nYou: ').strip()
         except (EOFError,KeyboardInterrupt): print('\nBye!'); break
@@ -150,10 +150,10 @@ def cli():
         if not text: continue
         history.append({'role':'user','content':text})
         try:
-            reply=answer(history,text.lower().startswith('/web '),device=scratch_ai.best_device()); print('\nFreeAI: '+reply)
+            reply=answer(history,text.lower().startswith('/web '),device=scratch_ai.best_device()); print('\nAsteria: '+reply)
             history.append({'role':'assistant','content':reply})
         except Exception as e:
-            print('\nFreeAI: '+(str(e) if isinstance(e,(ValueError,RuntimeError)) else 'The local model could not answer.'))
+            print('\nAsteria: '+(str(e) if isinstance(e,(ValueError,RuntimeError)) else 'The local model could not answer.'))
 
 if __name__=='__main__':
     cmd=sys.argv[1] if len(sys.argv)>1 else 'web'

@@ -1,6 +1,6 @@
-# FreeAI
+# Asteria (FreeAI)
 
-FreeAI is an experiment in building a tiny GPT-style language model from random initialization. You train it on your PC, then Vercel serves the chat website and runs inference on server CPUs. Website visitors do not need a GPU, model installation, API key, or paid AI tokens.
+Asteria is an experiment in building a tiny GPT-style language model from random initialization. Its source repository is named FreeAI. You train it on your PC, then Vercel serves the chat website and runs inference on server CPUs. Website visitors do not need a GPU, model installation, API key, or paid AI tokens.
 
 This is not a ChatGPT or Claude replacement. The current model is tiny and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
 

@@ -11,12 +11,12 @@ CORPUS=DATA/'training.txt'
 CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
 _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
-SEED_TEXT=("""FreeAI is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
+SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
-Question: What is FreeAI?
-Answer: FreeAI is a small local language model. Its owner can add training text and train it again.
+Question: What is Asteria?
+Answer: Asteria is a small language model. Its owner can add training text and train it again.
 
-Question: Does FreeAI use paid tokens?
+Question: Does Asteria use paid tokens?
 Answer: No. It runs on the owner's computer. It can use electricity and storage, but it has no per-message API bill.
 
 Question: How does a computer learn from examples?
@@ -34,7 +34,7 @@ Answer: A training dataset is a collection of examples used to adjust a model's 
 Question: Can a small model be as smart as ChatGPT?
 Answer: A small model trained on one computer has far less data and computing power than large commercial models. It is an experiment, not an equal replacement.
 
-Question: How can I teach FreeAI a topic?
+Question: How can I teach Asteria a topic?
 Answer: Add accurate text about the topic to the training collection, then train the model again. A few pages teach very little, so responses may still be unreliable.
 
 Question: What should I do with an incorrect answer?
@@ -165,7 +165,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
             try: history=json.loads(public_file.read_text(encoding='utf8')).get('history',[])
             except (ValueError,OSError): history=[]
         history=(history+[row])[-100:]
-        public_file.write_text(json.dumps({'model':'FreeAI scratch GPT','note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
+        public_file.write_text(json.dumps({'model':'Asteria scratch GPT','note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
         try:
             subprocess.run(['git','add','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
             status=subprocess.run(['git','diff','--cached','--quiet'],cwd=ROOT,capture_output=True)

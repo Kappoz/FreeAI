@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
     prompt += 'Answer:';
     const m = readModel();
     const reply = generate(prompt, 120);
-    return json(res, 200, {reply: reply || 'The small model could not form a reply. Try a shorter question.', model:`FreeAI ${m.d}-wide scratch GPT`});
+    return json(res, 200, {reply: reply || 'The small model could not form a reply. Try a shorter question.', model:`Asteria ${m.d}-wide scratch GPT`});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');
     const badRequest = message === 'Write a message first.' || message === 'Message is too large.' || message.includes('JSON');

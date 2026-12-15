@@ -1,4 +1,4 @@
-// Small, dependency-free Linux inference server for the exported FreeAI model.
+// Small, dependency-free Linux inference server for the exported Asteria model.
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cmath>
@@ -41,7 +41,7 @@ struct Model {
       read(f,L.ff1w,(size_t)4*d*d); read(f,L.ff1b,4*d); read(f,L.ff2w,(size_t)d*4*d); read(f,L.ff2b,d);
     }
     read(f,normw,d); read(f,normb,d);
-    std::cerr<<"Loaded FreeAI model: "<<vocab<<" chars, "<<count<<" layers, "<<d<<" wide\n";
+    std::cerr<<"Loaded Asteria model: "<<vocab<<" chars, "<<count<<" layers, "<<d<<" wide\n";
   }
   static void linear(const std::vector<float>& x,size_t n,size_t in,const std::vector<float>& w,const std::vector<float>& b,size_t out,std::vector<float>& y) {
     y.assign(n*out,0);
@@ -132,11 +132,11 @@ int main(){
     int s=socket(AF_INET,SOCK_STREAM,0);if(s<0)throw std::runtime_error("Could not create server socket");int yes=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
     sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_addr.s_addr=INADDR_ANY;addr.sin_port=htons(port);
     if(bind(s,(sockaddr*)&addr,sizeof(addr))<0||listen(s,16)<0)throw std::runtime_error("Could not bind or listen on the selected port");
-    std::cout<<"FreeAI model API listening on port "<<port<<"\n";
+    std::cout<<"Asteria model API listening on port "<<port<<"\n";
     auto last_request=std::chrono::steady_clock::now()-std::chrono::seconds(2);
     while(true){int fd=accept(s,nullptr,nullptr);if(fd<0)continue;std::string req;std::string body=read_body(fd,req);size_t e=req.find("\r\n");std::string first=req.substr(0,e);size_t o=req.find("\r\nOrigin:");std::string origin;if(o!=std::string::npos){size_t a=o+9,b=req.find("\r\n",a);origin=req.substr(a,b-a);while(!origin.empty()&&origin[0]==' ')origin.erase(0,1);}
       if(first.rfind("OPTIONS ",0)==0){respond(fd,204,"",origin,true);close(fd);continue;}
-      if(first.rfind("GET /api/status",0)==0){respond(fd,200,"{\"ok\":true,\"ready\":true,\"model\":\"FreeAI scratch GPT\"}",origin);close(fd);continue;}
+      if(first.rfind("GET /api/status",0)==0){respond(fd,200,"{\"ok\":true,\"ready\":true,\"model\":\"Asteria scratch GPT\"}",origin);close(fd);continue;}
       auto now=std::chrono::steady_clock::now();if(now-last_request<std::chrono::milliseconds(750)){respond(fd,429,"{\"error\":\"Please wait a moment before sending another message.\"}",origin);close(fd);continue;}last_request=now;
       if(first.rfind("POST /api/learn",0)==0){std::string title=json_string(body,"title"),text=json_string(body,"text"),source=json_string(body,"source");
         if(text.empty()||text.size()>3000){respond(fd,400,"{\"error\":\"The learning excerpt is empty or too long.\"}",origin);close(fd);continue;}
@@ -151,5 +151,5 @@ int main(){
         respond(fd,200,"{\"reply\":\""+escape_json(answer)+"\"}",origin);close(fd);continue;}
       respond(fd,404,"{\"error\":\"Not found\"}",origin);close(fd);
     }
-  } catch(const std::exception& e){std::cerr<<"FreeAI server: "<<e.what()<<"\n";return 1;}
+  } catch(const std::exception& e){std::cerr<<"Asteria server: "<<e.what()<<"\n";return 1;}
 }

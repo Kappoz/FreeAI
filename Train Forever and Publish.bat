@@ -11,7 +11,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo FreeAI will train continuously, save a local checkpoint every 1,000 steps,
+echo Asteria will train continuously, save a local checkpoint every 1,000 steps,
 echo and publish model weights plus validation benchmark every 20,000 steps.
 echo Press Ctrl+C in this window to save and publish once, then stop.
 .venv\Scripts\python.exe app.py train-forever
