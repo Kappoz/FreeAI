@@ -15,9 +15,13 @@ WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/w
 CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
 LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 EXTERNAL_CODING_MARKER='\n\n=== FILTERED CODE-TRAINING-IL EXAMPLES v1 ===\n'
+MULTILANG_MARKER='\n\n=== MULTI-LANGUAGE CODING DATASET v1 ===\n'
 INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/resolve/0a3d26cb06ff546557ebfb5f2b8edb682f18d4e2/training.jsonl'
 INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
+MULTILANG_DATA_URL='https://huggingface.co/datasets/TGPRO32/Paragon-coding/resolve/3a38682/code_dataset_large.jsonl'
+MULTILANG_RAW=DATA/'paragon-code.jsonl'
+MULTILANG_TEXT=DATA/'paragon-code-instructions.txt'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
@@ -151,7 +155,7 @@ def download_starter_corpus():
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
 def include_coding_dataset():
-    """Add bundled coding packs and a filtered public instruction set once."""
+    """Add original, instruction, and multi-language coding examples once."""
     if not CORPUS.exists(): download_starter_corpus()
     existing=CORPUS.read_text(encoding='utf8')
     if CODING_MARKER not in existing:
@@ -168,6 +172,53 @@ def include_coding_dataset():
         coding,examples=prepare_instruction_dataset()
         with CORPUS.open('a',encoding='utf8') as f: f.write(EXTERNAL_CODING_MARKER+coding+'\n')
         print(f'Added {examples:,} short Python/TypeScript instruction examples ({len(coding):,} characters).',flush=True)
+        existing=CORPUS.read_text(encoding='utf8')
+    if MULTILANG_MARKER not in existing:
+        coding,examples=prepare_multilanguage_dataset()
+        with CORPUS.open('a',encoding='utf8') as f: f.write(MULTILANG_MARKER+coding+'\n')
+        print(f'Added {examples:,} balanced multi-language coding examples ({len(coding):,} characters).',flush=True)
+
+def prepare_multilanguage_dataset():
+    """Download and format the MIT Paragon multi-language coding set."""
+    DATA.mkdir(exist_ok=True)
+    if not MULTILANG_RAW.exists():
+        print('Downloading the 7-language coding set (about 1.4 MB, once)...',flush=True)
+        request=urllib.request.Request(MULTILANG_DATA_URL,headers={'User-Agent':'Asteria/1.0 (open coding model training)'})
+        temporary=MULTILANG_RAW.with_suffix('.jsonl.tmp')
+        try:
+            with urllib.request.urlopen(request,timeout=120) as response, temporary.open('wb') as output:
+                shutil.copyfileobj(response,output)
+            if temporary.stat().st_size<100_000: raise RuntimeError('The multi-language dataset download was unexpectedly small.')
+            temporary.replace(MULTILANG_RAW)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if MULTILANG_TEXT.exists():
+        text=MULTILANG_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    chunks=[]; languages=set()
+    with MULTILANG_RAW.open(encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            language=str(row.get('language','')).strip()
+            task=str(row.get('task_description','')).strip()
+            code=str(row.get('code','')).strip()
+            explanation=str(row.get('explanation','')).strip()
+            if not language or not task or not code: continue
+            sample=f'Question: Write a {language} solution for this task: {task}\nAnswer: {code}'
+            if explanation: sample+='\nExplanation: '+explanation
+            if len(sample)>768: continue
+            chunks.append(sample); languages.add(language.lower())
+    if len(chunks)<1000 or len(languages)<7:
+        raise RuntimeError('The downloaded multi-language dataset did not have the expected examples and languages.')
+    text=clean_text('\n\n'.join(chunks))
+    temporary=MULTILANG_TEXT.with_suffix('.txt.tmp'); temporary.write_text(text,encoding='utf8'); temporary.replace(MULTILANG_TEXT)
+    return text,len(chunks)
+
+def split_multilanguage_section(text):
+    marker_at=text.find(MULTILANG_MARKER)
+    if marker_at<0: return text,''
+    return text[:marker_at],text[marker_at+len(MULTILANG_MARKER):]
 
 def prepare_instruction_dataset(max_chars=512):
     """Download the attributed public set and keep short instruction/answer pairs."""
@@ -215,11 +266,14 @@ def train(steps=4000, callback=None, model_config=None):
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
-    coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
-    if len(general_ids)<256 or len(coding_ids)<256: raise RuntimeError('Training collection or coding dataset is too short.')
+    base_code_text,multilang_text=split_multilanguage_section(coding_text)
+    coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
+    multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
+    if len(general_ids)<256 or max(len(coding_ids),len(multilang_ids))<256: raise RuntimeError('Training collection or coding dataset is too short.')
     model_config=model_config or MODEL_CONFIG.copy()
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,len(coding_ids)//4); batch_size=32 if device=='cuda' else 8
-    report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
+    usable_code=[len(tokens) for tokens in (coding_ids,multilang_ids) if len(tokens)>0]
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,min(usable_code)//4); batch_size=32 if device=='cuda' else 8
+    report(f'Training mix: about 7/8 general text and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     def batch():
@@ -227,7 +281,11 @@ def train(steps=4000, callback=None, model_config=None):
         def sample(source,count):
             starts=torch.randint(0,len(source)-block_size-1,(count,))
             return [source[i:i+block_size] for i in starts],[source[i+1:i+block_size+1] for i in starts]
-        xs,ys=sample(general_ids,general_count); code_x,code_y=sample(coding_ids,code_count)
+        xs,ys=sample(general_ids,general_count)
+        code_x=[]; code_y=[]
+        for _ in range(code_count):
+            source=multilang_ids if len(multilang_ids)>block_size+1 and (not len(coding_ids) or random.random()<0.5) else coding_ids
+            cx,cy=sample(source,1); code_x.extend(cx); code_y.extend(cy)
         x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
         order=torch.randperm(batch_size,device=device)
         return x[order],y[order]
@@ -251,15 +309,20 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
+    base_code_text,multilang_text=split_multilanguage_section(coding_text)
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
-    coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
-    if len(general_ids)<1000 or len(coding_ids)<512: raise RuntimeError('The training collection is too short for a train/validation split.')
-    general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9))
+    coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
+    multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
+    if len(general_ids)<1000 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
+    general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9)) if len(coding_ids) else 0
+    multi_split=max(1,int(len(multilang_ids)*.9)) if len(multilang_ids) else 0
     train_ids,valid_ids=general_ids[:general_split],general_ids[general_split:]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
+    train_multi,valid_multi=multilang_ids[:multi_split],multilang_ids[multi_split:]
     model_config=MODEL_CONFIG.copy()
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,len(train_code)//4); batch_size=32 if device=='cuda' else 8
-    report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
+    code_sources=[len(tokens) for tokens in (train_code,train_multi) if len(tokens)>0]
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
+    report(f'Training mix: about 7/8 general text and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     step=0
@@ -272,12 +335,16 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         else: report('The saved checkpoint uses a different model size or dataset; starting this larger model from step 0.')
     else: report(f'Starting continuous training · {device.upper()}')
 
-    def batch(source,code_source):
+    def batch(source,code_source,multi_source):
         code_count=max(1,batch_size//8); general_count=batch_size-code_count
         def sample(tokens,count):
             starts=torch.randint(0,len(tokens)-block_size-1,(count,))
             return [tokens[i:i+block_size] for i in starts],[tokens[i+1:i+block_size+1] for i in starts]
-        xs,ys=sample(source,general_count); code_x,code_y=sample(code_source,code_count)
+        xs,ys=sample(source,general_count)
+        code_x=[]; code_y=[]
+        for _ in range(code_count):
+            use_multi=len(multi_source)>block_size+1 and (not len(code_source) or random.random()<0.5)
+            cx,cy=sample(multi_source if use_multi else code_source,1); code_x.extend(cx); code_y.extend(cy)
         x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
         order=torch.randperm(batch_size,device=device)
         return x[order],y[order]
@@ -286,7 +353,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         model.eval(); losses=[]
         with torch.no_grad():
             for _ in range(8):
-                x,y=batch(valid_ids,valid_code); logits=model(x)
+                x,y=batch(valid_ids,valid_code,valid_multi); logits=model(x)
                 losses.append(float(F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)).item()))
         model.train(); return sum(losses)/len(losses)
 
@@ -327,7 +394,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps · Ctrl+C saves and publishes before stopping.')
     try:
         while True:
-            x,y=batch(train_ids,train_code); logits=model(x)
+            x,y=batch(train_ids,train_code,train_multi); logits=model(x)
             loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True)
             loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
             step+=1; last_loss=float(loss.item())
@@ -343,32 +410,37 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         publish(last_row)
         report('Continuous training stopped by you after saving and publishing the latest checkpoint.')
 
-def fine_tune_instructions(steps=3000, callback=None):
-    """Instruction-tune a copy of Pleiades on short coding Q&A pairs."""
+def fine_tune_instructions(steps=1200, callback=None):
+    """Instruction-tune a copy of Pleiades on balanced short coding Q&A pairs."""
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
     if not CHECKPOINT.exists(): model_checkpoint('asteria-1-pleiades')
     if not CHECKPOINT.exists(): raise RuntimeError('Train Asteria 1 first; its checkpoint is missing.')
-    if not INSTRUCT_TEXT.exists():
-        _,examples=prepare_instruction_dataset()
-        report(f'Prepared {examples:,} coding instruction examples.')
-    source=INSTRUCT_TEXT.read_text(encoding='utf8')
+    include_coding_dataset()
     saved=torch.load(CHECKPOINT,map_location='cpu',weights_only=False)
     vocab=saved['vocab']; stoi={char:index for index,char in enumerate(vocab)}
     block_size=int(saved['block_size']); model_config=saved.get('model_config',MODEL_CONFIG.copy())
-    pairs=[]
-    for sample in source.split('\n\n'):
-        if not sample.startswith('Question: ') or '\nAnswer:' not in sample: continue
-        question,answer=sample[len('Question: '):].split('\nAnswer:',1)
-        question=clean_text(' '.join(question.split()))[:52]
-        answer=clean_text(' '.join(answer.split()))
-        if len(question)<3 or len(answer)<8: continue
-        prompt='Question: '+question+'\nAnswer:'
-        answer=answer[:max(0,block_size-len(prompt))]
-        if len(answer)<8: continue
-        ids=[stoi.get(char,0) for char in prompt+answer]
-        pairs.append((ids,len(prompt)))
+    def encode_pairs(path):
+        pairs=[]
+        for sample in path.read_text(encoding='utf8').split('\n\n'):
+            if not sample.startswith('Question: ') or '\nAnswer:' not in sample: continue
+            question,answer=sample[len('Question: '):].split('\nAnswer:',1)
+            question=clean_text(' '.join(question.split()))[:52]
+            answer=clean_text(' '.join(answer.split()))
+            if len(question)<3 or len(answer)<8: continue
+            prompt='Question: '+question+'\nAnswer:'
+            answer=answer[:max(0,block_size-len(prompt))]
+            if len(answer)<8: continue
+            ids=[stoi.get(char,0) for char in prompt+answer]
+            pairs.append((ids,len(prompt)))
+        return pairs
+    multilingual_pairs=encode_pairs(MULTILANG_TEXT)
+    external_pairs=encode_pairs(INSTRUCT_TEXT)
+    random.Random(23).shuffle(external_pairs)
+    if multilingual_pairs:
+        external_pairs=external_pairs[:min(len(multilingual_pairs)//3,1000)]
+    pairs=multilingual_pairs+external_pairs
     if len(pairs)<100: raise RuntimeError('Not enough short coding Q&A examples for instruction tuning.')
     random.Random(42).shuffle(pairs)
     split=max(1,int(len(pairs)*0.95)); train_pairs,valid_pairs=pairs[:split],pairs[split:]
@@ -397,7 +469,7 @@ def fine_tune_instructions(steps=3000, callback=None):
         return (losses*mask).sum()/mask.sum().clamp_min(1.0)
 
     best_validation=float('inf'); model.train()
-    report(f'Instruction-tuning a copy · {len(train_pairs):,} training pairs · {device.upper()} · original Pleiades checkpoint is preserved.')
+    report(f'Instruction-tuning a copy · {len(multilingual_pairs):,} multi-language and {len(external_pairs):,} extra instruction pairs · {device.upper()} · original Pleiades checkpoint is preserved.')
     for step in range(1,steps+1):
         x,y,mask=batch(train_pairs); logits=model(x)
         losses=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1),reduction='none').view_as(mask)
@@ -423,7 +495,7 @@ def best_device():
     torch,_,_=torch_modules()
     return 'cuda' if torch.cuda.is_available() else 'cpu'
 
-def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades'):
+def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades',seed=None):
     torch,_,_=torch_modules()
     checkpoint=model_checkpoint(model_id)
     if not checkpoint.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
@@ -438,7 +510,10 @@ def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades'):
         cached=(model,vocab,saved['block_size']); _INFERENCE_CACHE[key]=cached
     model,vocab,block_size=cached; stoi={c:i for i,c in enumerate(vocab)}; itos={i:c for i,c in enumerate(vocab)}
     prompt_ids=[stoi.get(c,0) for c in prompt][-block_size:]; idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
-    random.seed(); torch.manual_seed(random.randrange(1_000_000_000))
+    if seed is None:
+        random.seed(); torch.manual_seed(random.randrange(1_000_000_000))
+    else:
+        torch.manual_seed(int(seed))
     with torch.no_grad():
         for _ in range(max_chars):
             logits=model(idx[:,-block_size:])[:,-1,:]/0.65; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
