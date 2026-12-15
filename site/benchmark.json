@@ -2,12 +2,12 @@
   "model": "Asteria 1-Pleiades",
   "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
   "latest": {
-    "step": 80412,
-    "saved_at": "2026-12-15T15:05:52.843872+00:00",
-    "training_loss": 1.37239408493042,
-    "validation_loss": 1.3483291268348694,
+    "step": 100000,
+    "saved_at": "2026-12-15T16:11:42.106989+00:00",
+    "training_loss": 1.344333291053772,
+    "validation_loss": 1.3200193047523499,
     "validation_metric": "character-level cross-entropy (nats/character)",
-    "training_characters": 14523575,
+    "training_characters": 15515050,
     "device": "CUDA",
     "model": "Asteria 1-Pleiades"
   },
@@ -113,6 +113,16 @@
       "validation_loss": 1.3483291268348694,
       "validation_metric": "character-level cross-entropy (nats/character)",
       "training_characters": 14523575,
+      "device": "CUDA",
+      "model": "Asteria 1-Pleiades"
+    },
+    {
+      "step": 100000,
+      "saved_at": "2026-12-15T16:11:42.106989+00:00",
+      "training_loss": 1.344333291053772,
+      "validation_loss": 1.3200193047523499,
+      "validation_metric": "character-level cross-entropy (nats/character)",
+      "training_characters": 15515050,
       "device": "CUDA",
       "model": "Asteria 1-Pleiades"
     }
