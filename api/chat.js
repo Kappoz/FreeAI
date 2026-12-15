@@ -13,10 +13,6 @@ function isCodingRequest(text) {
   if (/\b(code|coding|program|programming|script|function|method|class|algorithm|debug|bug|syntax|compile|python|javascript|typescript|java|rust|golang|sql|html|css|api|terminal|cli|compiler|variable|loop|software)\b|c\+\+|c#/.test(value)) return true;
   return /\b(make|write|build|create|generate|fix|implement)\b.{0,60}\b(app|website|webpage|game|bot|program|script|function|class|code)\b|\bcode\s+me\b/.test(value);
 }
-function looksLikeCode(text) {
-  return /```|console\.log|print\s*\(|\b(typescript|javascript|python|rust|golang|java|c\+\+|c#)\b|\b(function|interface|class|const|let|def|async\s+function)\s+\w+/i.test(String(text||''));
-}
-
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, {error:'Use POST for chat.'});
   try {
@@ -49,8 +45,7 @@ module.exports = async function handler(req, res) {
       prompt=(history?history+'\n':'')+questionPrefix+question.slice(0,questionBudget)+answerSuffix;
     }
     const codingRequest=isCodingRequest(question);
-    let reply = generate(prompt, 120, modelId, codingRequest);
-    if(!codingRequest&&looksLikeCode(reply)) reply="I'm still learning to answer that clearly in plain language.";
+    const reply = generate(prompt, 120, modelId, codingRequest);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');

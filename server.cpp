@@ -126,11 +126,6 @@ static bool is_coding_request(const std::string& input){std::string text=input;s
   for(const auto& verb:verbs){size_t start=text.find(verb);if(start==std::string::npos)continue;std::string tail=text.substr(start+verb.size(),60);for(const auto& target:targets)if(has_word(tail,target))return true;}
   return false;
 }
-static bool looks_like_code(const std::string& input){std::string text=input;std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return (char)std::tolower(c);});
-  if(text.find("```")!=std::string::npos||text.find("console.log")!=std::string::npos||text.find("print(")!=std::string::npos)return true;
-  for(const std::string& word:std::vector<std::string>{"typescript","javascript","python","rust","golang","java","function","interface","class","const","def","async"})if(has_word(text,word))return true;
-  return false;
-}
 static std::string read_body(int fd,std::string& req){char buf[4096];size_t header_end=std::string::npos;size_t wanted=0;
   while(true){header_end=req.find("\r\n\r\n");if(header_end!=std::string::npos){size_t p=req.find("Content-Length:");if(p==std::string::npos)p=req.find("content-length:");if(p!=std::string::npos){p=req.find(':',p)+1;while(p<req.size()&&req[p]==' ')++p;wanted=std::strtoul(req.c_str()+p,nullptr,10);}if(req.size()>=header_end+4+wanted)break;}
     int n=recv(fd,buf,sizeof(buf),0);if(n<=0)break;req.append(buf,n);if(req.size()>100000)break;
@@ -166,7 +161,6 @@ int main(){
         if(context.empty()){std::ifstream learned("data/learned.txt",std::ios::binary|std::ios::ate);if(learned){size_t size=(size_t)learned.tellg();size_t take=std::min((size_t)1000,size);learned.seekg(size-take);context.resize(take);learned.read(&context[0],take);}}
         if(context.size()>48)context=context.substr(context.size()-48);
         std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";bool coding=is_coding_request(text);std::string answer=model.generate(prompt,120,coding);
-        if(!coding&&looks_like_code(answer))answer="I'm still learning to answer that clearly in plain language.";
         respond(fd,200,"{\"reply\":\""+escape_json(answer)+"\"}",origin);close(fd);continue;}
       respond(fd,404,"{\"error\":\"Not found\"}",origin);close(fd);
     }

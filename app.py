@@ -63,9 +63,6 @@ def is_coding_request(text):
     if re.search(coding_terms,text): return True
     return bool(re.search(r'\b(make|write|build|create|generate|fix|implement)\b.{0,60}\b(app|website|webpage|game|bot|program|script|function|class|code)\b|\bcode\s+me\b',text))
 
-def looks_like_code(text):
-    return bool(re.search(r'```|console\.log|print\s*\(|\b(typescript|javascript|python|rust|golang|java|c\+\+|c#)\b|\b(function|interface|class|const|let|def|async\s+function)\s+\w+',text,re.IGNORECASE))
-
 def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades', max_chars=120):
     if not messages: raise ValueError('Write a message first.')
     user_text = messages[-1]['content'].strip()
@@ -114,7 +111,6 @@ def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades',
         prompt=(history+'\n' if history else '')+question_prefix+user_text[:question_budget]+answer_suffix
     allow_code=is_coding_request(user_text)
     reply=scratch_ai.generate(prompt,max_chars=max_chars,device=device,model_id=model_id,allow_code=allow_code)
-    if not allow_code and looks_like_code(reply): return "I'm still learning to answer that clearly in plain language."
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]
     return reply.strip() or 'The model is still learning. Add more text with /learn topic and let training finish, then try again.'
