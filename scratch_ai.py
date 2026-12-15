@@ -515,11 +515,24 @@ def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades',see
     else:
         torch.manual_seed(int(seed))
     blocked={stoi[char] for char in '`{}[];<>_#=' if char in stoi} if not allow_code else set()
+    code_words=('public','private','protected','static','void','class','interface','implements','extends','function','const','let','var','def','import','package','namespace','console','print','system','string','boolean','execute')
+    generated=''
     with torch.no_grad():
         for _ in range(max_chars):
             logits=model(idx[:,-block_size:])[:,-1,:]/0.65
-            if blocked: logits[:,list(blocked)]=-float('inf')
+            if blocked:
+                logits[:,list(blocked)]=-float('inf')
+                # Prevent common code words from leaking into plain-text chats.
+                # This is a sampling constraint, not a replacement response.
+                lower=generated.lower()
+                for word in code_words:
+                    prefix=word[:-1]
+                    start=len(lower)-len(prefix)
+                    if start>=0 and lower.endswith(prefix) and (start==0 or not lower[start-1].isalnum()):
+                        next_id=stoi.get(word[-1])
+                        if next_id is not None: logits[:,next_id]=-float('inf')
             probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
+            generated+=itos.get(int(nxt.item()),'')
     generated=''.join(itos.get(i,'') for i in idx[0].tolist()); return generated[len(''.join(itos.get(i,'') for i in prompt_ids)):].strip()
 
 def append_training_text(text):

@@ -92,7 +92,11 @@ struct Model {
       std::vector<int> window(seq.end()-std::min(seq.size(),(size_t)block),seq.end()); auto logits=forward(window);
       const float temperature=0.65f; std::vector<size_t> order; order.reserve(vocab);
       const std::string blocked="`{}[];<>_#=";
-      for(size_t i=0;i<vocab;++i)if(allow_code||blocked.find((char)chars[i])==std::string::npos)order.push_back(i);
+      const std::vector<std::string> code_words={"public","private","protected","static","void","class","interface","implements","extends","function","const","let","var","def","import","package","namespace","console","print","system","string","boolean","execute"};
+      std::string lower=output;std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c){return (char)std::tolower(c);});
+      std::vector<unsigned char> word_end_blocked(vocab,0);
+      if(!allow_code)for(const auto& word:code_words){std::string prefix=word.substr(0,word.size()-1);if(lower.size()>=prefix.size()&&lower.compare(lower.size()-prefix.size(),prefix.size(),prefix)==0){size_t start=lower.size()-prefix.size();if(start==0||!std::isalnum((unsigned char)lower[start-1])){auto it=ids.find((unsigned char)word.back());if(it!=ids.end())word_end_blocked[it->second]=1;}}}
+      for(size_t i=0;i<vocab;++i)if(allow_code||(blocked.find((char)chars[i])==std::string::npos&&!word_end_blocked[i]))order.push_back(i);
       if(order.empty())throw std::runtime_error("No plain-text characters are available in this model.");
       size_t k=std::min((size_t)20,order.size()); std::partial_sort(order.begin(),order.begin()+k,order.end(),[&](size_t a,size_t b){return logits[a]>logits[b];});
       float top=logits[order[0]]/temperature,total=0; std::vector<double> weights(k);
