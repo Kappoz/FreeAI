@@ -1,4 +1,48 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#7952a6"><title>Asteria — Your own AI</title><link rel="stylesheet" href="./style.css"></head>
-<body><aside><div class="brand"><span class="mark">✳</span><div><b>Asteria</b><small>YOUR OWN AI</small></div></div><button id="newchat" class="new">＋ New chat</button><section class="sideinfo"><span class="live"></span><span id="status">Checking model…</span></section><div class="local"><b>Model runs on Vercel</b><p>Chat replies use server CPU. Type <code>/learn topic</code> to save a Wikipedia summary in this browser for later context.</p></div><div class="foot"><a href="./benchmark.json">Training benchmark</a> · Small custom model · No paid AI tokens</div></aside>
-<main><header><div class="mobilebrand">✳ Asteria</div><span class="model" id="model">Connecting…</span><button id="connect" title="Set the model server address">Connect server</button><button id="clear" title="Clear this conversation">Clear chat</button></header><section id="messages" class="messages"><div class="welcome"><div class="bigmark">✳</div><p class="eyebrow">BORN FROM THE STARS</p><h1>Meet Asteria.</h1><p class="sub">Your own scratch-trained AI. The model runs on Vercel’s server, so your browser does not need a powerful GPU.</p><div class="suggestions"><button>Explain a tricky idea simply</button><button>Help me brainstorm a project</button><button>Write a short story about…</button></div></div></section><div class="composerwrap"><form id="form"><textarea id="input" rows="1" placeholder="Message Asteria…" aria-label="Message Asteria"></textarea><button id="send" type="submit" aria-label="Send message">↑</button></form><div class="hint">Enter to send · Shift + Enter for a new line · <a href="#" id="webtoggle">Use web lookup</a></div></div></main><script src="./app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#7952a6">
+  <title>Asteria — Your own AI</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="mark">✳</span><div><b>Asteria</b><small>YOUR OWN AI</small></div></div>
+    <button id="newchat" class="new">＋ New chat</button>
+    <div class="sidebar-bottom">
+      <section class="sideinfo"><span class="live"></span><span id="status">Checking model…</span></section>
+      <div class="foot"><a href="./benchmark.json">Training benchmark</a><span>Small custom model · No paid AI tokens</span></div>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div class="mobilebrand">✳ Asteria</div>
+      <span class="model" id="model">Connecting…</span>
+      <div class="header-actions"><button id="connect" title="Set the model server address">Connect server</button><button id="clear" title="Clear this conversation">Clear chat</button></div>
+    </header>
+    <section id="messages" class="messages">
+      <div class="welcome">
+        <div class="bigmark">✳</div>
+        <p class="eyebrow">BORN FROM THE STARS</p>
+        <h1>Meet Asteria.</h1>
+        <p class="sub">Your own scratch-trained AI. The model runs on Vercel’s server, so your browser does not need a powerful GPU.</p>
+        <div class="suggestions"><button>Explain a tricky idea simply</button><button>Help me brainstorm a project</button><button>Write a short story about…</button></div>
+      </div>
+    </section>
+    <div class="composerwrap">
+      <form id="form"><textarea id="input" rows="1" placeholder="Message Asteria…" aria-label="Message Asteria"></textarea><button id="send" type="submit" aria-label="Send message">↑</button></form>
+      <div class="hint">Enter to send · Shift + Enter for a new line · <a href="#" id="webtoggle">Use web lookup</a></div>
+    </div>
+    <button id="settings" class="settings-trigger" type="button" aria-haspopup="dialog">Settings</button>
+  </main>
+  <div id="settingsOverlay" class="settings-overlay" hidden>
+    <section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="settings-heading"><div><p class="eyebrow">ASTERIA</p><h2 id="settingsTitle">Settings</h2></div><button id="closeSettings" class="close-settings" type="button" aria-label="Close settings">×</button></div>
+      <section class="settings-section"><h3>Basic settings</h3><label for="themeSelect">Appearance</label><select id="themeSelect"><option value="light">Light mode</option><option value="dark">Dark mode</option></select><p>Your theme is saved in this browser.</p></section>
+    </section>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

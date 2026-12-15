@@ -1,7 +1,16 @@
 const messagesEl=document.querySelector('#messages'),form=document.querySelector('#form'),input=document.querySelector('#input'),send=document.querySelector('#send'),statusEl=document.querySelector('#status'),modelEl=document.querySelector('#model');
+const settingsButton=document.querySelector('#settings'),settingsOverlay=document.querySelector('#settingsOverlay'),closeSettings=document.querySelector('#closeSettings'),themeSelect=document.querySelector('#themeSelect');
 const onPages=location.hostname.endsWith('.github.io');
 let history=[],busy=false,useWeb=false;
 if(!onPages)document.querySelector('#connect').hidden=true;
+function applyTheme(theme){const selected=theme==='dark'?'dark':'light';document.documentElement.dataset.theme=selected;themeSelect.value=selected;localStorage.setItem('asteriaTheme',selected);document.querySelector('meta[name="theme-color"]').content=selected==='dark'?'#17131c':'#7952a6'}
+applyTheme(localStorage.getItem('asteriaTheme'));
+settingsButton.onclick=()=>{settingsOverlay.hidden=false;themeSelect.focus()};
+function hideSettings(){settingsOverlay.hidden=true;settingsButton.focus()}
+closeSettings.onclick=hideSettings;
+settingsOverlay.addEventListener('click',e=>{if(e.target===settingsOverlay)hideSettings()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!settingsOverlay.hidden)hideSettings()});
+themeSelect.addEventListener('change',()=>applyTheme(themeSelect.value));
 function apiBase(){return onPages?(localStorage.getItem('freeaiServer')||''):''}
 function addMessage(role,text,extra=''){
   const el=document.createElement('div');el.className=`msg ${role} ${extra}`;
