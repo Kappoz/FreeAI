@@ -17,10 +17,10 @@ The current Vercel-compatible model, **Asteria 1-Pleiades**, is 128 wide with 4 
 
 1. Install Python 3.12 or newer.
 2. Double-click **Train and Export Model.bat**.
-3. The script downloads the WikiText-2 starter corpus, adds the bundled coding examples and filtered Python/TypeScript instruction examples, trains the model, and exports the weights. It updates `api/model.bin` and creates a local checkpoint in `data/`.
+3. The script downloads WikiText-2, Dolly 15K, and OpenAssistant OASST1, filters the new sources to short English examples, adds the bundled coding examples, trains the model, and exports the weights. Dataset files and the checkpoint stay in the local, Git-ignored `data/` folder; the small exported model updates `api/model.bin`.
 4. Commit and push the updated `api/model.bin` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
 
-The corpus combines WikiText-2, ten small original coding packs in `datasets/`, 11,079 filtered examples from a TypeScript-heavy instruction source, and 2,048 short examples across seven programming languages. The public datasets are downloaded once into the ignored `data/` folder. See [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md) for sources and terms. Training samples roughly one coding sequence in every eight, split between the existing coding corpus and the multi-language examples. Training time depends on your PC and number of steps. The default is 4,000 steps.
+The corpus combines three general text sources (WikiText-2, short Dolly 15K instruction examples, and short English OpenAssistant conversations), ten small original coding packs in `datasets/`, 11,079 filtered examples from a TypeScript-heavy coding instruction source, and 2,048 short examples across seven programming languages. General text batches sample evenly across the available general sources, so Wikipedia does not drown out the smaller conversation sets. The public datasets are downloaded once into the ignored `data/` folder. See [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md) for sources and terms. Training samples roughly one coding sequence in every eight, split between the existing coding corpus and the multi-language examples. Training time depends on your PC and number of steps. The default is 4,000 steps.
 
 ### Instruction-tuned candidate
 
@@ -28,7 +28,7 @@ When continuous pretraining is paused, double-click **Fine-tune Asteria 1.bat** 
 
 ### Continuous training and publishing
 
-After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds the coding packs and filtered instruction examples to an existing corpus if they have not been included yet. The first run after the model-size change started from step 0; adding the new dataset keeps the current architecture and can resume its checkpoint. If training is already running when you add data, stop and restart it to load the new examples. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
+After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds any missing general and coding datasets to the existing local corpus. If training was already running when these sources were added, stop and restart it to load them; the existing checkpoint can resume because the model architecture is unchanged. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
 
 ## Deploy to Vercel
 
@@ -44,7 +44,7 @@ Use the model menu in the top bar to switch between **Asteria 0** (the archived 
 
 The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
 
-The chat detects coding-related requests before generation on the website, local app, and C++ server. For other prompts it blocks common code syntax and replaces replies that still look like code with a short plain-language fallback. Words like “make” only enable code when the request also mentions a coding target such as an app, website, function, or script.
+The chat detects coding-related requests before generation on the website, local app, and C++ server. For other prompts it blocks common code punctuation and code keywords during sampling. Words like “make” only enable code when the request also mentions a coding target such as an app, website, function, or script.
 
 ## Local terminal
 

@@ -1,6 +1,6 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
-import io, json, math, random, shutil, string, struct, subprocess, urllib.request
+import gzip, io, json, math, random, shutil, string, struct, subprocess, urllib.request
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -16,12 +16,20 @@ CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
 LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 EXTERNAL_CODING_MARKER='\n\n=== FILTERED CODE-TRAINING-IL EXAMPLES v1 ===\n'
 MULTILANG_MARKER='\n\n=== MULTI-LANGUAGE CODING DATASET v1 ===\n'
+DOLLY_MARKER='\n\n=== GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
+OASST_MARKER='\n\n=== GENERAL TEXT DATASET: OPENASSISTANT OASST1 v1 ===\n'
 INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/resolve/0a3d26cb06ff546557ebfb5f2b8edb682f18d4e2/training.jsonl'
 INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
 MULTILANG_DATA_URL='https://huggingface.co/datasets/TGPRO32/Paragon-coding/resolve/3a38682/code_dataset_large.jsonl'
 MULTILANG_RAW=DATA/'paragon-code.jsonl'
 MULTILANG_TEXT=DATA/'paragon-code-instructions.txt'
+DOLLY_DATA_URL='https://huggingface.co/datasets/databricks/databricks-dolly-15k/resolve/bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a/databricks-dolly-15k.jsonl'
+DOLLY_RAW=DATA/'dolly-15k.jsonl'
+DOLLY_TEXT=DATA/'dolly-15k-filtered.txt'
+OASST_DATA_URL='https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/fdf72ae0827c1cda404aff25b6603abec9e3399b/2023-04-12_oasst_ready.messages.jsonl.gz'
+OASST_RAW=DATA/'oasst1-ready.messages.jsonl.gz'
+OASST_TEXT=DATA/'oasst1-filtered.txt'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
@@ -155,8 +163,9 @@ def download_starter_corpus():
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
 def include_coding_dataset():
-    """Add original, instruction, and multi-language coding examples once."""
+    """Add general reading/conversation data and coding examples once."""
     if not CORPUS.exists(): download_starter_corpus()
+    include_general_datasets()
     existing=CORPUS.read_text(encoding='utf8')
     if CODING_MARKER not in existing:
         files=sorted((ROOT/'datasets').glob('coding_*.txt'))
@@ -177,6 +186,83 @@ def include_coding_dataset():
         coding,examples=prepare_multilanguage_dataset()
         with CORPUS.open('a',encoding='utf8') as f: f.write(MULTILANG_MARKER+coding+'\n')
         print(f'Added {examples:,} balanced multi-language coding examples ({len(coding):,} characters).',flush=True)
+
+def include_general_datasets():
+    """Insert each general text source before the coding sections in the corpus."""
+    existing=CORPUS.read_text(encoding='utf8')
+    for marker,prepare,label in ((DOLLY_MARKER,prepare_dolly_dataset,'Dolly 15K'),
+                                 (OASST_MARKER,prepare_oasst_dataset,'OpenAssistant OASST1')):
+        if marker in existing: continue
+        text,examples=prepare()
+        coding_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER) if (position:=existing.find(token))>=0]
+        insert_at=min(coding_positions) if coding_positions else len(existing)
+        section='\n\n'+marker+clean_text(text)+'\n'
+        existing=existing[:insert_at]+section+existing[insert_at:]
+        temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(existing,encoding='utf8'); temporary.replace(CORPUS)
+        print(f'Added {examples:,} short {label} text examples ({len(text):,} characters).',flush=True)
+
+def download_dataset_file(url,path,label,minimum_size):
+    DATA.mkdir(exist_ok=True)
+    if path.exists(): return
+    print(f'Downloading {label} (once)...',flush=True)
+    temporary=path.with_suffix(path.suffix+'.tmp')
+    try:
+        request=urllib.request.Request(url,headers={'User-Agent':'Asteria/1.0 (open educational model training)'})
+        with urllib.request.urlopen(request,timeout=300) as response, temporary.open('wb') as output:
+            shutil.copyfileobj(response,output)
+        if temporary.stat().st_size<minimum_size: raise RuntimeError(f'The {label} download was unexpectedly small.')
+        temporary.replace(path)
+    finally: temporary.unlink(missing_ok=True)
+
+def prepare_dolly_dataset(max_chars=512):
+    """Keep short general-purpose instruction/response pairs from Dolly 15K."""
+    if DOLLY_TEXT.exists():
+        text=DOLLY_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    download_dataset_file(DOLLY_DATA_URL,DOLLY_RAW,'Dolly 15K general Q&A dataset',1_000_000)
+    chunks=[]; seen=set()
+    with DOLLY_RAW.open(encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            prompt=str(row.get('instruction','')).strip(); context=str(row.get('context','')).strip(); answer=str(row.get('response','')).strip()
+            if not prompt or not answer: continue
+            sample=f'Question: {prompt}' + (f' Context: {context}' if context else '') + f'\nAnswer: {answer}'
+            if len(sample)>max_chars or sample in seen: continue
+            seen.add(sample); chunks.append(sample)
+    if len(chunks)<100: raise RuntimeError('The Dolly 15K download did not contain enough short examples.')
+    text=clean_text('\n\n'.join(chunks)); temporary=DOLLY_TEXT.with_suffix('.txt.tmp')
+    temporary.write_text(text,encoding='utf8'); temporary.replace(DOLLY_TEXT)
+    return text,len(chunks)
+
+def prepare_oasst_dataset(max_chars=512):
+    """Build short English prompt/answer pairs from OASST1 conversation trees."""
+    if OASST_TEXT.exists():
+        text=OASST_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    download_dataset_file(OASST_DATA_URL,OASST_RAW,'OpenAssistant OASST1 conversations',1_000_000)
+    messages={}; chunks=[]; seen=set()
+    with gzip.open(OASST_RAW,'rt',encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            if row.get('lang')!='en' or row.get('deleted',False): continue
+            message_id=str(row.get('message_id','')); role=str(row.get('role','')).lower()
+            body=str(row.get('text','')).strip()
+            if not message_id or not body or len(body)>max_chars: continue
+            if role in ('prompter','assistant'):
+                messages[message_id]=(role,str(row.get('parent_id','')),body)
+    for role,parent_id,body in messages.values():
+        if role!='assistant' or parent_id not in messages: continue
+        parent_role,_,prompt=messages[parent_id]
+        if parent_role!='prompter': continue
+        sample=f'Question: {prompt}\nAnswer: {body}'
+        if len(sample)<=max_chars and sample not in seen:
+            seen.add(sample); chunks.append(sample)
+    if len(chunks)<100: raise RuntimeError('The OpenAssistant OASST1 download did not contain enough short English conversations.')
+    text=clean_text('\n\n'.join(chunks)); temporary=OASST_TEXT.with_suffix('.txt.tmp')
+    temporary.write_text(text,encoding='utf8'); temporary.replace(OASST_TEXT)
+    return text,len(chunks)
 
 def prepare_multilanguage_dataset():
     """Download and format the MIT Paragon multi-language coding set."""
@@ -252,6 +338,17 @@ def prepare_instruction_dataset(max_chars=512):
     temporary=INSTRUCT_TEXT.with_suffix('.txt.tmp'); temporary.write_text(text,encoding='utf8'); temporary.replace(INSTRUCT_TEXT)
     return text,examples
 
+def split_general_sections(text):
+    """Return separate text sources so small sources are not drowned out by WikiText."""
+    found=sorted((text.find(marker),marker) for marker in (DOLLY_MARKER,OASST_MARKER) if text.find(marker)>=0)
+    if not found: return [text]
+    sections=[]; start=0
+    for position,marker in found:
+        if position>start: sections.append(text[start:position])
+        start=position+len(marker)
+    if start<len(text): sections.append(text[start:])
+    return [section for section in sections if section]
+
 def train(steps=4000, callback=None, model_config=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
@@ -265,27 +362,30 @@ def train(steps=4000, callback=None, model_config=None):
     marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
-    general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
+    general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
     coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
     multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
-    if len(general_ids)<256 or max(len(coding_ids),len(multilang_ids))<256: raise RuntimeError('Training collection or coding dataset is too short.')
+    if min(map(len,general_ids))<256 or max(len(coding_ids),len(multilang_ids))<256: raise RuntimeError('Training collection or coding dataset is too short.')
     model_config=model_config or MODEL_CONFIG.copy()
     usable_code=[len(tokens) for tokens in (coding_ids,multilang_ids) if len(tokens)>0]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,min(usable_code)//4); batch_size=32 if device=='cuda' else 8
-    report(f'Training mix: about 7/8 general text and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,general_ids))//4,min(usable_code)//4); batch_size=32 if device=='cuda' else 8
+    report(f'Training mix: about 7/8 general text across {len(general_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     def batch():
         code_count=max(1,batch_size//8); general_count=batch_size-code_count
-        def sample(source,count):
-            starts=torch.randint(0,len(source)-block_size-1,(count,))
-            return [source[i:i+block_size] for i in starts],[source[i+1:i+block_size+1] for i in starts]
+        def sample(sources,count):
+            pairs=[]
+            for _ in range(count):
+                source=random.choice(sources); start=int(torch.randint(0,len(source)-block_size-1,(1,)).item())
+                pairs.append((source[start:start+block_size],source[start+1:start+block_size+1]))
+            return [pair[0] for pair in pairs],[pair[1] for pair in pairs]
         xs,ys=sample(general_ids,general_count)
         code_x=[]; code_y=[]
         for _ in range(code_count):
             source=multilang_ids if len(multilang_ids)>block_size+1 and (not len(coding_ids) or random.random()<0.5) else coding_ids
-            cx,cy=sample(source,1); code_x.extend(cx); code_y.extend(cy)
+            cx,cy=sample([source],1); code_x.extend(cx); code_y.extend(cy)
         x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
         order=torch.randperm(batch_size,device=device)
         return x[order],y[order]
@@ -310,19 +410,21 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
-    general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
+    general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
     coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
     multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
-    if len(general_ids)<1000 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
-    general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9)) if len(coding_ids) else 0
+    if min(map(len,general_ids))<1000 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
+    general_splits=[max(1,int(len(source)*.95)) for source in general_ids]
+    code_split=max(1,int(len(coding_ids)*.9)) if len(coding_ids) else 0
     multi_split=max(1,int(len(multilang_ids)*.9)) if len(multilang_ids) else 0
-    train_ids,valid_ids=general_ids[:general_split],general_ids[general_split:]
+    train_ids=[source[:split] for source,split in zip(general_ids,general_splits)]
+    valid_ids=[source[split:] for source,split in zip(general_ids,general_splits)]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
     train_multi,valid_multi=multilang_ids[:multi_split],multilang_ids[multi_split:]
     model_config=MODEL_CONFIG.copy()
     code_sources=[len(tokens) for tokens in (train_code,train_multi) if len(tokens)>0]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
-    report(f'Training mix: about 7/8 general text and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,train_ids))//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
+    report(f'Training mix: about 7/8 general text across {len(train_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     step=0
@@ -335,16 +437,19 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         else: report('The saved checkpoint uses a different model size or dataset; starting this larger model from step 0.')
     else: report(f'Starting continuous training · {device.upper()}')
 
-    def batch(source,code_source,multi_source):
+    def batch(sources,code_source,multi_source):
         code_count=max(1,batch_size//8); general_count=batch_size-code_count
         def sample(tokens,count):
-            starts=torch.randint(0,len(tokens)-block_size-1,(count,))
-            return [tokens[i:i+block_size] for i in starts],[tokens[i+1:i+block_size+1] for i in starts]
-        xs,ys=sample(source,general_count)
+            pairs=[]
+            for _ in range(count):
+                source=random.choice(tokens); start=int(torch.randint(0,len(source)-block_size-1,(1,)).item())
+                pairs.append((source[start:start+block_size],source[start+1:start+block_size+1]))
+            return [pair[0] for pair in pairs],[pair[1] for pair in pairs]
+        xs,ys=sample(sources,general_count)
         code_x=[]; code_y=[]
         for _ in range(code_count):
             use_multi=len(multi_source)>block_size+1 and (not len(code_source) or random.random()<0.5)
-            cx,cy=sample(multi_source if use_multi else code_source,1); code_x.extend(cx); code_y.extend(cy)
+            cx,cy=sample([multi_source if use_multi else code_source],1); code_x.extend(cx); code_y.extend(cy)
         x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
         order=torch.randperm(batch_size,device=device)
         return x[order],y[order]
