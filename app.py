@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ready=scratch_ai.CHECKPOINT.exists()
                 chars=len(scratch_ai.CORPUS.read_text(encoding='utf8')) if scratch_ai.CORPUS.exists() else 0
-                self.send(200,{'ok':True,'model':'Asteria scratch GPT','ready':ready,'training':LEARNING,'characters':chars})
+                self.send(200,{'ok':True,'model':scratch_ai.current_model_name(),'ready':ready,'training':LEARNING,'characters':chars})
             except Exception: self.send(200,{'ok':True,'model':'Asteria scratch GPT','ready':False,'training':False,'characters':0})
             return
         path='/index.html' if self.path=='/' else self.path
@@ -142,7 +142,7 @@ def web():
 
 def cli():
     history=[]
-    print('Asteria scratch GPT · /learn topic · /web question · /remember note · /forget · /exit')
+    print(scratch_ai.current_model_name()+' · /learn topic · /web question · /remember note · /forget · /exit')
     while True:
         try: text=input('\nYou: ').strip()
         except (EOFError,KeyboardInterrupt): print('\nBye!'); break

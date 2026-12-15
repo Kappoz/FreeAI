@@ -1,5 +1,5 @@
 {
-  "model": "Asteria scratch GPT",
+  "model": "Asteria 1-Pleiades",
   "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
   "latest": {
     "step": 3882,

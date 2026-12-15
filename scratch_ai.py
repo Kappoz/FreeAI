@@ -13,6 +13,11 @@ _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
 CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
 LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
+EXTERNAL_CODING_MARKER='\n\n=== FILTERED CODE-TRAINING-IL EXAMPLES v1 ===\n'
+INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/resolve/0a3d26cb06ff546557ebfb5f2b8edb682f18d4e2/training.jsonl'
+INSTRUCT_RAW=DATA/'code-training-il.jsonl'
+INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
+MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
 Question: What is Asteria?
@@ -71,6 +76,14 @@ def model_class(n_embd=128,n_head=4,n_layer=4):
             _,length=idx.shape; x=self.token(idx)+self.position(torch.arange(length,device=idx.device)); return self.head(self.norm(self.blocks(x)))
     return TinyGPT
 
+def model_name(config):
+    return 'Asteria 1-Pleiades' if config==MODEL_CONFIG else 'Asteria scratch GPT'
+
+def current_model_name():
+    if not CHECKPOINT.exists(): return 'Asteria scratch GPT'
+    saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
+    return model_name(saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2}))
+
 def clean_text(text):
     keep=set(string.printable)
     return ''.join(char if char in keep else ' ' for char in text)
@@ -89,19 +102,55 @@ def download_starter_corpus():
     print(f'Loaded {len(text):,} characters from the CC BY-SA WikiText-2 corpus.',flush=True)
 
 def include_coding_dataset():
-    """Append the bundled, original multi-language coding packs once."""
+    """Add bundled coding packs and a filtered public instruction set once."""
     if not CORPUS.exists(): download_starter_corpus()
     existing=CORPUS.read_text(encoding='utf8')
-    if CODING_MARKER in existing: return
-    files=sorted((ROOT/'datasets').glob('coding_*.txt'))
-    if LEGACY_CODING_MARKER in existing:
-        files=[path for path in files if path.name!='coding_basics.txt']
-    if not files: raise RuntimeError(f'No coding dataset files found in {ROOT / "datasets"}')
-    coding='\n\n'.join(f'Dataset pack: {path.stem}\n'+path.read_text(encoding='utf8') for path in files)
-    coding=clean_text(coding)
-    with CORPUS.open('a',encoding='utf8') as f:
-        f.write(CODING_MARKER+coding+'\n')
-    print(f'Added {len(files)} original coding dataset packs ({len(coding):,} characters) to the local training corpus.',flush=True)
+    if CODING_MARKER not in existing:
+        files=sorted((ROOT/'datasets').glob('coding_*.txt'))
+        if LEGACY_CODING_MARKER in existing:
+            files=[path for path in files if path.name!='coding_basics.txt']
+        if not files: raise RuntimeError(f'No coding dataset files found in {ROOT / "datasets"}')
+        coding='\n\n'.join(f'Dataset pack: {path.stem}\n'+path.read_text(encoding='utf8') for path in files)
+        coding=clean_text(coding)
+        with CORPUS.open('a',encoding='utf8') as f: f.write(CODING_MARKER+coding+'\n')
+        print(f'Added {len(files)} original coding dataset packs ({len(coding):,} characters) to the local training corpus.',flush=True)
+        existing=CORPUS.read_text(encoding='utf8')
+    if EXTERNAL_CODING_MARKER not in existing:
+        coding,examples=prepare_instruction_dataset()
+        with CORPUS.open('a',encoding='utf8') as f: f.write(EXTERNAL_CODING_MARKER+coding+'\n')
+        print(f'Added {examples:,} short Python/TypeScript instruction examples ({len(coding):,} characters).',flush=True)
+
+def prepare_instruction_dataset(max_chars=512):
+    """Download the attributed public set and keep short instruction/answer pairs."""
+    DATA.mkdir(exist_ok=True)
+    if not INSTRUCT_RAW.exists():
+        print('Downloading the coding instruction set (about 48 MB, once)...',flush=True)
+        request=urllib.request.Request(INSTRUCT_DATA_URL,headers={'User-Agent':'Asteria/1.0 (open coding model training)'})
+        temporary=INSTRUCT_RAW.with_suffix('.jsonl.tmp')
+        try:
+            with urllib.request.urlopen(request,timeout=300) as response, temporary.open('wb') as output:
+                shutil.copyfileobj(response,output)
+            if temporary.stat().st_size<1_000_000: raise RuntimeError('The coding dataset download was unexpectedly small.')
+            temporary.replace(INSTRUCT_RAW)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if INSTRUCT_TEXT.exists():
+        text=INSTRUCT_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    chunks=[]; seen=set(); examples=0
+    with INSTRUCT_RAW.open(encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            messages=row.get('messages',[])
+            user=next((m.get('content','') for m in messages if m.get('role')=='user' and isinstance(m.get('content'),str)),'').strip()
+            assistant=next((m.get('content','') for m in messages if m.get('role')=='assistant' and isinstance(m.get('content'),str)),'').strip()
+            sample=f'Question: {user}\nAnswer: {assistant}'
+            if not user or not assistant or len(sample)>max_chars or sample in seen: continue
+            seen.add(sample); chunks.append(sample); examples+=1
+    text=clean_text('\n\n'.join(chunks))
+    temporary=INSTRUCT_TEXT.with_suffix('.txt.tmp'); temporary.write_text(text,encoding='utf8'); temporary.replace(INSTRUCT_TEXT)
+    return text,examples
 
 def train(steps=4000, callback=None, model_config=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
@@ -119,10 +168,11 @@ def train(steps=4000, callback=None, model_config=None):
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
     coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
     if len(general_ids)<256 or len(coding_ids)<256: raise RuntimeError('Training collection or coding dataset is too short.')
-    model_config=model_config or {'n_embd':128,'n_head':4,'n_layer':4}
+    model_config=model_config or MODEL_CONFIG.copy()
     device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,len(coding_ids)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     def batch():
         code_count=max(1,batch_size//8); general_count=batch_size-code_count
         def sample(source,count):
@@ -158,10 +208,11 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9))
     train_ids,valid_ids=general_ids[:general_split],general_ids[general_split:]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
-    model_config={'n_embd':128,'n_head':4,'n_layer':4}
+    model_config=MODEL_CONFIG.copy()
     device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,len(train_code)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     step=0
     if CHECKPOINT.exists():
         saved=torch.load(CHECKPOINT,map_location=device,weights_only=False)
@@ -197,7 +248,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
         val=validation_loss()
         report_row={'step':step,'saved_at':datetime.now(timezone.utc).isoformat(),'training_loss':float(last_loss),
                     'validation_loss':val,'validation_metric':'character-level cross-entropy (nats/character)',
-                    'training_characters':len(text),'device':device.upper()}
+                    'training_characters':len(text),'device':device.upper(),'model':model_name(model_config)}
         latest=DATA/'benchmark-latest.json'; latest.write_text(json.dumps(report_row,indent=2)+'\n',encoding='utf8')
         report(f'Checkpoint · step {step:,} · train loss {last_loss:.3f} · validation loss {val:.3f}')
         return report_row
@@ -209,7 +260,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
             try: history=json.loads(public_file.read_text(encoding='utf8')).get('history',[])
             except (ValueError,OSError): history=[]
         history=(history+[row])[-100:]
-        public_file.write_text(json.dumps({'model':'Asteria scratch GPT','note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
+        public_file.write_text(json.dumps({'model':model_name(model_config),'note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
         try:
             subprocess.run(['git','add','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
             status=subprocess.run(['git','diff','--cached','--quiet'],cwd=ROOT,capture_output=True)
