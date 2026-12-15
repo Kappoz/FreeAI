@@ -5,6 +5,10 @@ Answer:
 def add(a, b):
     return a + b
 
+Question: In Python, make a print statement that displays Hello, world.
+Answer:
+print("Hello, world!")
+
 Question: Write a Python function that returns the largest number in a list, or None for an empty list.
 Answer:
 def largest(numbers):

@@ -44,7 +44,7 @@ Use the model menu in the top bar to switch between **Asteria 0** (the archived 
 
 The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
 
-The chat detects coding-related requests before generation on the website, local app, and C++ server. For other prompts it blocks common code punctuation and code keywords during sampling. Words like “make” only enable code when the request also mentions a coding target such as an app, website, function, or script.
+The chat detects coding requests on the website, local app, and C++ server. For a coding request, it finds a related short example from the original coding packs and gives that example to the model as context; other requests use the regular chat path. It also allows code punctuation and keywords only for coding requests. This lookup can guide the small model, but it cannot guarantee that generated code works.
 
 ## Local terminal
 

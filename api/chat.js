@@ -1,4 +1,4 @@
-const { generate, readModel } = require('../lib/inference');
+const { generate, readModel, retrieveCodeExample, codingPrompt } = require('../lib/inference');
 
 function json(res, status, value) {
   res.statusCode = status;
@@ -45,6 +45,7 @@ module.exports = async function handler(req, res) {
       prompt=(history?history+'\n':'')+questionPrefix+question.slice(0,questionBudget)+answerSuffix;
     }
     const codingRequest=isCodingRequest(question);
+    if(codingRequest) prompt=codingPrompt(question,retrieveCodeExample(question),m.block);
     const reply = generate(prompt, 120, modelId, codingRequest);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {

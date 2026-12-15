@@ -110,6 +110,8 @@ def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades',
         history=history[-history_budget:] if history_budget else ''
         prompt=(history+'\n' if history else '')+question_prefix+user_text[:question_budget]+answer_suffix
     allow_code=is_coding_request(user_text)
+    if allow_code:
+        prompt=scratch_ai.coding_prompt(user_text,scratch_ai.retrieve_code_example(user_text),128)
     reply=scratch_ai.generate(prompt,max_chars=max_chars,device=device,model_id=model_id,allow_code=allow_code)
     for marker in ('\nQuestion:','\nSource:'):
         reply=reply.split(marker,1)[0]

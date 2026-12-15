@@ -2,15 +2,15 @@
 
 The FreeAI model is trained on the PC and exported as `data/model.bin`. The VPS runs only the small C++ inference service; it does not need Python or PyTorch. This is intended for the free vpsFree.io tier's small memory limit. Replies are CPU-only and deliberately short.
 
-## Copy the two files
+## Copy the files
 
 1. Run **Train and Export Model.bat** on the PC. It creates `data/model.bin`.
-2. In the public GitHub repo, open **Actions**, download the latest `freeai-server-linux-x64` artifact, and unzip it. This binary is built on Ubuntu 24.04 so it runs on the VPS's Ubuntu 24.04 image.
-3. Copy `freeai-server` and the PC's `data/model.bin` to your VPS using its SSH/SFTP connection. Keep `model.bin` private; it is ignored by Git.
+2. In the public GitHub repo, open **Actions**, download the latest `freeai-server-linux-x64` artifact, and unzip it. It contains the Ubuntu 24.04 server and its coding-example index.
+3. Copy `freeai-server`, `api/coding-examples.tsv`, and the PC's `data/model.bin` to your VPS using its SSH/SFTP connection. Keep the example file at `api/coding-examples.tsv` beside the server, and keep `model.bin` private; it is ignored by Git.
 
 ## Start the model service
 
-Create `data/` beside the binary and put the weights file there. Run the service on the internal port assigned by your VPS control panel:
+Create `data/` and `api/` beside the binary, put the weights file in `data/`, and the coding-example file in `api/`. Run the service on the internal port assigned by your VPS control panel:
 
 ```sh
 mkdir -p data

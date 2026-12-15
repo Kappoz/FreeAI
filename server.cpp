@@ -12,6 +12,7 @@
 #include <chrono>
 #include <netinet/in.h>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <sys/socket.h>
@@ -121,6 +122,11 @@ static std::string json_string(const std::string& body,const std::string& key) {
   } return last;
 }
 static std::string escape_json(const std::string& s){std::string o;for(unsigned char c:s){if(c=='"'||c=='\\'){o+='\\';o+=(char)c;}else if(c=='\n')o+="\\n";else if(c=='\r')o+="\\r";else if(c=='\t')o+="\\t";else if(c<32)o+=' ';else o+=(char)c;}return o;}
+using CodeExample=std::pair<std::string,std::string>;
+static std::vector<CodeExample> load_code_examples(const std::string& path){std::vector<CodeExample> examples;std::ifstream file(path);std::string line;while(std::getline(file,line)){size_t split=line.find('\t');if(split!=std::string::npos)examples.emplace_back(line.substr(0,split),line.substr(split+1));}return examples;}
+static std::set<std::string> code_words(const std::string& text){static const std::set<std::string> stop={"a","an","and","are","as","at","be","build","can","code","create","do","for","from","function","give","help","how","i","implement","in","into","make","me","of","on","or","please","program","show","the","to","use","using","write"};std::set<std::string> words;std::string word;for(unsigned char c:text){if(std::isalnum(c)||c=='+'||c=='#'||c=='.')word+=(char)std::tolower(c);else if(!word.empty()){if(word.size()>1&&!stop.count(word))words.insert(word);word.clear();}}if(word.size()>1&&!stop.count(word))words.insert(word);return words;}
+static CodeExample retrieve_code_example(const std::string& question,const std::vector<CodeExample>& examples){if(examples.empty())return {};auto wanted=code_words(question);if(wanted.empty())return examples.front();const CodeExample* best=nullptr;size_t best_score=0;for(const auto& example:examples){auto terms=code_words(example.first);size_t overlap=0;for(const auto& term:terms)if(wanted.count(term))++overlap;if(overlap>best_score){best=&example;best_score=overlap;}}return best?*best:examples.front();}
+static std::string coding_prompt(const std::string& question,const CodeExample& example,size_t block){if(example.first.empty())return "Question: "+question+"\nAnswer:";const std::string qp="Question: ",ap="\nAnswer: ",nq="\nQuestion: ",suffix="\nAnswer:";size_t available=block>qp.size()+ap.size()+nq.size()+suffix.size()?block-qp.size()-ap.size()-nq.size()-suffix.size():0;size_t qb=std::min(example.first.size(),std::min((size_t)20,available/5));size_t ab=std::min(example.second.size(),std::min((size_t)36,available/3));size_t ub=std::max((size_t)1,available-qb-ab);std::string prompt=qp+example.first.substr(0,qb)+ap+example.second.substr(0,ab)+nq+question.substr(question.size()>ub?question.size()-ub:0)+suffix;if(prompt.size()>block)prompt.erase(0,prompt.size()-block);return prompt;}
 static bool has_word(const std::string& text,const std::string& word){size_t pos=0;while((pos=text.find(word,pos))!=std::string::npos){bool left=pos==0||!std::isalnum((unsigned char)text[pos-1]);size_t end=pos+word.size();bool right=end==text.size()||!std::isalnum((unsigned char)text[end]);if(left&&right)return true;pos=end;}return false;}
 static bool is_coding_request(const std::string& input){std::string text=input;std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return (char)std::tolower(c);});
   if(text.find("print statement")!=std::string::npos||text.find("print statment")!=std::string::npos||text.find("print(")!=std::string::npos)return true;
@@ -145,7 +151,7 @@ static void respond(int fd,int code,const std::string& body,const std::string& o
 }
 int main(){
   try {
-    Model model;const char* model_path=std::getenv("FREEAI_MODEL");model.load(model_path?model_path:"data/model.bin");
+    Model model;const char* model_path=std::getenv("FREEAI_MODEL");model.load(model_path?model_path:"data/model.bin");auto coding_examples=load_code_examples("api/coding-examples.tsv");
     int port=8080;if(const char* p=std::getenv("FREEAI_PORT"))port=std::atoi(p);
     int s=socket(AF_INET,SOCK_STREAM,0);if(s<0)throw std::runtime_error("Could not create server socket");int yes=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
     sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_addr.s_addr=INADDR_ANY;addr.sin_port=htons(port);
@@ -165,7 +171,7 @@ int main(){
         std::string context=json_string(body,"context");
         if(context.empty()){std::ifstream learned("data/learned.txt",std::ios::binary|std::ios::ate);if(learned){size_t size=(size_t)learned.tellg();size_t take=std::min((size_t)1000,size);learned.seekg(size-take);context.resize(take);learned.read(&context[0],take);}}
         if(context.size()>48)context=context.substr(context.size()-48);
-        std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";bool coding=is_coding_request(text);std::string answer=model.generate(prompt,120,coding);
+        bool coding=is_coding_request(text);std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";if(coding)prompt=coding_prompt(text,retrieve_code_example(text,coding_examples),model.block);std::string answer=model.generate(prompt,120,coding);
         respond(fd,200,"{\"reply\":\""+escape_json(answer)+"\"}",origin);close(fd);continue;}
       respond(fd,404,"{\"error\":\"Not found\"}",origin);close(fd);
     }

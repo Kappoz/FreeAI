@@ -1,0 +1,74 @@
+In Python, implement binary search on a sorted list. Return the index or -1.	def binary_search(values, target): low, high = 0, len(values) - 1 while low <= high: middle = (low + high) // 2 if values[middle] == target: return middle if values[middle] < target: low = middle + 1 else: high = middle - 1 return -1
+In Python, implement merge sort for a list of numbers.	def merge_sort(values): if len(values) < 2: return values[:] middle = len(values) // 2 left = merge_sort(values[:middle]) right = merge_sort(values[middle:]) result = [] while left and right: result.append(left.pop(0) if left[0] <= right[0] else right.pop(0)) return result + left + right
+In Python, return the first repeated item in a list, or None.	def first_repeat(items): seen = set() for item in items: if item in seen: return item seen.add(item) return None
+In Python, create a queue using collections.deque.	from collections import deque queue = deque() queue.append("job") next_job = queue.popleft()
+In Python, count how often each item appears.	from collections import Counter counts = Counter(["red", "blue", "red"])
+Write a Python function that adds two numbers.	def add(a, b): return a + b
+In Python, make a print statement that displays Hello, world.	print("Hello, world!")
+Write a Python function that returns the largest number in a list, or None for an empty list.	def largest(numbers): if not numbers: return None return max(numbers)
+Write a Python function that counts words in a sentence.	def count_words(text): return len(text.split())
+Write a Python function that removes duplicates while keeping the original order.	def unique_items(items): return list(dict.fromkeys(items))
+Write a Python function that checks whether a word is a palindrome, ignoring case.	def is_palindrome(text): text = text.lower() return text == text[::-1]
+Write a Python function that returns the factorial of a nonnegative integer.	def factorial(n): if n < 0: raise ValueError("n must be nonnegative") result = 1 for number in range(2, n + 1): result *= number return result
+Write a Python function that safely reads a UTF-8 text file.	from pathlib import Path def read_text(path): return Path(path).read_text(encoding="utf-8")
+Write a JavaScript function that adds two numbers.	function add(a, b) { return a + b; }
+Write a JavaScript function that filters even numbers from an array.	function evenNumbers(numbers) { return numbers.filter((number) => number % 2 === 0); }
+Write a JavaScript function that safely parses JSON and returns null when parsing fails.	function parseJson(text) { try { return JSON.parse(text); } catch { return null; } }
+Write a JavaScript async function that fetches JSON and checks the response.	async function getJson(url) { const response = await fetch(url); if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); }
+Write a Java function that returns the larger of two integers.	static int max(int a, int b) { return Math.max(a, b); }
+Write a Java function that sums an integer array.	static int sum(int[] numbers) { int total = 0; for (int number : numbers) { total += number; } return total; }
+Write a C++ function that checks whether an integer is even.	bool isEven(int number) { return number % 2 == 0; }
+Write a C++ function that finds a value in a vector.	#include <algorithm> #include <vector> bool contains(const std::vector<int>& values, int target) { return std::find(values.begin(), values.end(), target) != values.end(); }
+Write a C function that returns the greater of two integers.	int max_int(int a, int b) { return a > b ? a : b; }
+Write a Go function that adds two integers.	func Add(a int, b int) int { return a + b }
+Write a Go function that safely divides two numbers and reports division by zero.	import "fmt" func Divide(a float64, b float64) (float64, error) { if b == 0 { return 0, fmt.Errorf("division by zero") } return a / b, nil }
+Write a Rust function that adds two signed integers.	fn add(a: i32, b: i32) -> i32 { a + b }
+Write a Rust function that returns the first item of a slice, if present.	fn first<T>(items: &[T]) -> Option<&T> { items.first() }
+Write a basic HTML page with a heading and a paragraph.	<!doctype html> <html lang="en"> <head><meta charset="utf-8"><title>Example</title></head> <body> <h1>Hello</h1> <p>This is a paragraph.</p> </body> </html>
+Write CSS that centers a card using flexbox.	.container { display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+Write an SQL query that selects active users ordered by name.	SELECT id, name FROM users WHERE active = TRUE ORDER BY name;
+Write an SQL query that counts orders for each customer.	SELECT customer_id, COUNT(*) AS order_count FROM orders GROUP BY customer_id;
+Write a shell command that lists files, including hidden files, one per line.	ls -la
+Write a shell command that searches recursively for the word TODO in Python files.	grep -RIn --include='*.py' 'TODO' .
+Explain how to handle a possible error when opening a file.	Check whether the file exists and handle the error the language reports. Do not assume opening always succeeds. In Python, use a try block and catch OSError when the program can recover.
+What should you check before trusting code generated by an AI?	Read it, run it with representative inputs, check edge cases, and review security-sensitive operations. Generated code can be incorrect even when it looks reasonable.
+In C++, reverse a vector of integers in place.	#include <algorithm> #include <vector> std::reverse(values.begin(), values.end());
+In C++, use a unique pointer to own an object.	#include <memory> auto item = std::make_unique<int>(42);
+In C, copy a string into a bounded buffer and check the result.	if (snprintf(buffer, sizeof buffer, "%s", source) >= (int)sizeof buffer) { return -1; }
+In C, allocate an array and check allocation failure.	int *values = malloc(count * sizeof *values); if (values == NULL) { return -1; }
+Why should C and C++ programs check array bounds?	An out-of-bounds access can corrupt memory or crash the program. Check indexes before reading or writing an array.
+In Go, return a copy of a slice in reverse order.	func Reverse(values []int) []int { result := make([]int, len(values)) for i, value := range values { result[len(values)-1-i] = value } return result }
+In Go, close a file after opening it.	file, err := os.Open(path) if err != nil { return err } defer file.Close()
+In Rust, safely parse an integer from text.	fn parse_number(text: &str) -> Result<i32, std::num::ParseIntError> { text.parse::<i32>() }
+In Rust, borrow a string without taking ownership.	fn greet(name: &str) -> String { format!("Hello, {}", name) }
+What does a Go error return value help a caller do?	It lets the caller check whether an operation failed and decide how to handle the failure explicitly.
+In Java, define a record for a point with x and y coordinates.	record Point(double x, double y) {}
+In Java, return a new list containing only positive integers.	List<Integer> positives = numbers.stream() .filter(number -> number > 0) .toList();
+In Java, safely look up a value in a map.	String value = settings.getOrDefault("theme", "light");
+In Java, use try-with-resources to read a file.	try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) { return reader.lines().toList(); }
+In Java, describe encapsulation.	Encapsulation keeps an object's state private and exposes clear methods for reading or changing it. This helps protect invariants.
+In JavaScript, debounce a function using a timer.	function debounce(callback, delay) { let timer; return (...args) => { clearTimeout(timer); timer = setTimeout(() => callback(...args), delay); }; }
+In JavaScript, create a button that updates a message when clicked.	const button = document.querySelector("#save"); const message = document.querySelector("#message"); button.addEventListener("click", () => { message.textContent = "Saved"; });
+In JavaScript, remove completed tasks from an array.	const activeTasks = tasks.filter((task) => !task.done);
+In Node.js, read a UTF-8 file asynchronously.	import { readFile } from "node:fs/promises"; const text = await readFile("notes.txt", "utf8");
+In JavaScript, validate that a value is a nonempty string.	function isNonemptyString(value) { return typeof value === "string" && value.trim().length > 0; }
+In Python, safely convert text to an integer and return None if invalid.	def parse_integer(text): try: return int(text) except ValueError: return None
+In Python, write a generator that yields lines from a UTF-8 file.	def lines_from(path): with open(path, encoding="utf-8") as file: for line in file: yield line.rstrip("\n")
+In Python, sort people by their age field.	people = [{"name": "Mia", "age": 14}, {"name": "Leo", "age": 16}] ordered = sorted(people, key=lambda person: person["age"])
+In Python, write a basic unit test for an add function.	import unittest class AddTests(unittest.TestCase): def test_adds_two_numbers(self): self.assertEqual(add(2, 3), 5)
+In Python, make a function return a new list with each number doubled.	def doubled(numbers): return [number * 2 for number in numbers]
+Write a shell command to find Python files under the current folder.	find . -type f -name '*.py'
+Write a shell command that searches logs for the word ERROR.	grep -n 'ERROR' app.log
+How should you debug a function that returns the wrong value?	Reproduce the issue with a small input, inspect intermediate values, compare expected and actual results, then add a test for the fixed case.
+Why should passwords not be written directly into source code?	Source code may be shared or committed. Read secrets from protected environment settings and rotate any secret that was exposed.
+What is a regression test?	A regression test checks that a bug which was fixed does not return after later changes.
+Write SQL to find products with fewer than five items in stock.	SELECT id, name, stock FROM products WHERE stock < 5 ORDER BY stock ASC;
+Write SQL to join orders with customer names.	SELECT orders.id, customers.name FROM orders JOIN customers ON customers.id = orders.customer_id;
+Write SQL that counts only paid orders.	SELECT COUNT(*) FROM orders WHERE status = 'paid';
+Why use a parameterized SQL query?	Parameters keep user input separate from SQL syntax, which helps prevent SQL injection and handles values safely.
+Write SQL to update a user's display name by id.	UPDATE users SET display_name = ? WHERE id = ?;
+Write an accessible HTML button that submits a form.	<button type="submit">Send message</button>
+Write HTML for an input with a visible label.	<label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="email">
+In CSS, make an image fit its container without stretching.	img { max-width: 100%; height: auto; object-fit: contain; }
+In CSS, add a visible keyboard focus outline.	:focus-visible { outline: 3px solid rebeccapurple; outline-offset: 2px; }
+Why should a web form have labels?	Labels explain each field and help assistive technology identify it. Connect a label to its input with matching for and id values.

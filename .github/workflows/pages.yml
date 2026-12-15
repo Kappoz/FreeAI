@@ -26,7 +26,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: freeai-server-linux-x64
-          path: freeai-server
+          path: |
+            freeai-server
+            api/coding-examples.tsv
           retention-days: 30
   deploy:
     environment:

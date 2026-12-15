@@ -1,6 +1,6 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
-import gzip, io, json, math, random, shutil, string, struct, subprocess, urllib.request
+import gzip, io, json, math, random, re, shutil, string, struct, subprocess, urllib.request
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -30,6 +30,7 @@ DOLLY_TEXT=DATA/'dolly-15k-filtered.txt'
 OASST_DATA_URL='https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/fdf72ae0827c1cda404aff25b6603abec9e3399b/2023-04-12_oasst_ready.messages.jsonl.gz'
 OASST_RAW=DATA/'oasst1-ready.messages.jsonl.gz'
 OASST_TEXT=DATA/'oasst1-filtered.txt'
+CODE_EXAMPLES_FILE=ROOT/'api'/'coding-examples.tsv'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
@@ -186,6 +187,60 @@ def include_coding_dataset():
         coding,examples=prepare_multilanguage_dataset()
         with CORPUS.open('a',encoding='utf8') as f: f.write(MULTILANG_MARKER+coding+'\n')
         print(f'Added {examples:,} balanced multi-language coding examples ({len(coding):,} characters).',flush=True)
+    export_code_examples()
+
+def export_code_examples():
+    """Create a compact inference-time reference index from the original coding packs."""
+    examples=[]; seen=set()
+    for path in sorted((ROOT/'datasets').glob('coding_*.txt')):
+        text=path.read_text(encoding='utf8')
+        for match in re.finditer(r'Question:\s*(.*?)\nAnswer:\s*(.*?)(?=\nQuestion:\s*|\Z)',text,re.S):
+            question=' '.join(match.group(1).split())
+            answer=' '.join(match.group(2).split())
+            if not question or not answer or '\t' in question or '\t' in answer: continue
+            key=(question,answer)
+            if key not in seen: seen.add(key); examples.append(key)
+    if not examples: raise RuntimeError('No coding examples were found for coding mode.')
+    CODE_EXAMPLES_FILE.parent.mkdir(parents=True,exist_ok=True)
+    CODE_EXAMPLES_FILE.write_text(''.join(question+'\t'+answer+'\n' for question,answer in examples),encoding='utf8')
+
+_CODE_EXAMPLES=None
+_CODE_STOP_WORDS={'a','an','and','are','as','at','be','build','can','code','create','do','for','from','function','give','help','how','i','implement','in','into','make','me','of','on','or','please','program','show','the','to','use','using','write'}
+
+def retrieve_code_example(question):
+    """Return the closest original coding example by shared meaningful words."""
+    global _CODE_EXAMPLES
+    if _CODE_EXAMPLES is None:
+        if not CODE_EXAMPLES_FILE.exists(): export_code_examples()
+        examples=[]
+        for line in CODE_EXAMPLES_FILE.read_text(encoding='utf8').splitlines():
+            if '\t' in line:
+                sample_question,answer=line.split('\t',1)
+                examples.append((sample_question,answer))
+        _CODE_EXAMPLES=examples
+    def words(value):
+        return {word for word in re.findall(r'[a-z0-9+#.]+',value.lower()) if len(word)>1 and word not in _CODE_STOP_WORDS}
+    query_words=words(question)
+    if not query_words: return _CODE_EXAMPLES[0] if _CODE_EXAMPLES else None
+    best=None; best_score=0
+    for example in _CODE_EXAMPLES:
+        overlap=len(query_words & words(example[0]))
+        score=overlap/(len(query_words)+1)
+        if score>best_score: best,best_score=example,score
+    return best or (_CODE_EXAMPLES[0] if _CODE_EXAMPLES else None)
+
+def coding_prompt(question,example,block_size=128):
+    """Place a retrieved coding example before the requested task in the model context."""
+    if not example: return 'Question: '+question[-max(1,block_size-18):]+'\nAnswer:'
+    question_prefix='Question: '; answer_prefix='\nAnswer: '; next_question='\nQuestion: '; suffix='\nAnswer:'
+    overhead=len(question_prefix)+len(answer_prefix)+len(next_question)+len(suffix)
+    available=max(0,block_size-overhead)
+    sample_question,answer=example
+    sample_question_budget=min(len(sample_question),min(20,available//5))
+    answer_budget=min(len(answer),min(36,available//3))
+    user_budget=max(1,available-sample_question_budget-answer_budget)
+    prompt=question_prefix+sample_question[:sample_question_budget]+answer_prefix+answer[:answer_budget]+next_question+question[-user_budget:]+suffix
+    return prompt[-block_size:]
 
 def include_general_datasets():
     """Insert each general text source before the coding sections in the corpus."""
