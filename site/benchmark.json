@@ -1,6 +1,24 @@
 {
   "model": "Asteria scratch GPT",
   "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
-  "latest": null,
-  "history": []
+  "latest": {
+    "step": 20000,
+    "saved_at": "2026-12-15T12:37:22.881213+00:00",
+    "training_loss": 1.8611080646514893,
+    "validation_loss": 1.7840699255466461,
+    "validation_metric": "character-level cross-entropy (nats/character)",
+    "training_characters": 10919239,
+    "device": "CUDA"
+  },
+  "history": [
+    {
+      "step": 20000,
+      "saved_at": "2026-12-15T12:37:22.881213+00:00",
+      "training_loss": 1.8611080646514893,
+      "validation_loss": 1.7840699255466461,
+      "validation_metric": "character-level cross-entropy (nats/character)",
+      "training_characters": 10919239,
+      "device": "CUDA"
+    }
+  ]
 }
