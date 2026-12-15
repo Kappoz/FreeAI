@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "site",
+  "functions": {
+    "api/**/*.py": {
+      "includeFiles": "api/model.pt",
+      "excludeFiles": "{data/**,.venv/**,site/**,deploy/**,*.zip}"
+    }
+  }
+}

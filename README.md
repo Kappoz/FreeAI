@@ -1,30 +1,47 @@
 # FreeAI
 
-An experimental, tiny GPT-style model trained from random initialization on your PC, then served by a small native C++ program on your VPS. No Ollama, pretrained model weights, API keys, or per-message token fees.
+FreeAI is an experiment in building a tiny GPT-style language model from random initialization. You train it on your PC, then Vercel serves the chat website and runs inference on server CPUs. Website visitors do not need a GPU, model installation, API key, or paid AI tokens.
+
+This is not a ChatGPT or Claude replacement. The current model is tiny and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
 
 ## What runs where
 
-- **PC:** PyTorch uses the RTX 3060 to train the model and export `data/model.bin`.
-- **VPS:** a small C++ service loads that file and answers both website and terminal chats on CPU.
-- **Website:** [GitHub Pages](https://kappoz.github.io/FreeAI/) hosts the chat screen. It sends requests to the HTTPS server address you enter with **Connect server**; the page does not use visitors' GPUs.
-- **Terminal:** `Start FreeAI.bat` opens a small terminal client on your PC. It connects to the same VPS model service.
+- **Your PC:** Python and PyTorch train the model; an NVIDIA GPU is used when available. Training saves the checkpoint to `api/model.pt` for Vercel and to the ignored `data/` folder for local use.
+- **Vercel:** serves the `site/` chat page and runs the model in a Python serverless function on CPU.
+- **GitHub:** public source code and the small trained checkpoint. The starter WikiText corpus and private notes are not uploaded.
+- **Terminal:** `python app.py chat` runs the local model using your GPU when PyTorch can access it. `Start FreeAI.bat` is the separate native-server client.
 
-## Get it running
+## Train on your PC
 
-1. Download the public server binary from the latest GitHub Actions run under the `freeai-server-linux-x64` artifact.
-2. Double-click **Train and Export Model.bat** on the PC. It creates a fresh model from random weights and saves `data/model.bin`.
-3. Copy the server binary and `data/model.bin` to your VPS. Follow [deploy/README.md](deploy/README.md) to start the server and configure its HTTPS address.
-4. Open the Pages site and select **Connect server**. Enter the HTTPS API address from your VPS setup.
-5. Run **Start FreeAI.bat** to chat from the terminal. It asks for the same HTTPS address the first time.
+1. Install Python 3.12 or newer.
+2. Double-click **Train and Export Model.bat**.
+3. Wait for the script to download the free WikiText-2 starter corpus and train the model. It creates `api/model.pt` and `data/freeai-model.pt`.
+4. Commit and push the updated `api/model.pt` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
 
-The first training run downloads WikiText-2 (about 7 MB) and trains a small model. Training uses your PC GPU; server replies are limited by the VPS CPU. The free VPS plan lists 192 MB RAM and one limited CPU core, so responses are capped at 120 characters to keep it responsive. This experiment produces rough answers and is not a ChatGPT or Claude replacement.
+The training corpus is derived from WikiText-2 and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md). Training time depends on your PC and number of steps. The default is 4,000 steps.
 
-## Learn from a page
+## Deploy to Vercel
 
-Type `/learn topic` in the website or terminal to save one Wikipedia summary in the VPS's local learning collection. Later replies can use a small excerpt as context. Type `/web question` to fetch one excerpt for one reply. The app does not crawl the internet continuously. Saving a page adds reference text; retraining the model still happens on your PC.
+1. Push this repository to GitHub.
+2. In Vercel, choose **Add New → Project**, import `Kappoz/FreeAI`, and deploy with the default settings. `vercel.json` selects the `site/` folder and packages the model weights with the Python API.
+3. Open the deployment URL. The site checks `/api/status` and sends chats to `/api/chat` on the same Vercel project.
 
-## Source, weights, and data
+Vercel Hobby is free but has monthly usage limits. Its current plan includes 4 active CPU-hours per month, and Hobby Functions have up to 2 GB memory and 300 seconds per invocation. Model replies run on server CPU, so they will be slower than GPU inference. Check Vercel's [Hobby plan](https://vercel.com/docs/plans/hobby) and [Function limits](https://vercel.com/docs/functions/limitations) before sharing it broadly. No outside AI inference service is used.
 
-The repository and Pages website are public under the MIT License. Training text, exported weights, and the terminal's saved server address live under the Git-ignored `data/` folder and are not uploaded to GitHub. The first training corpus is derived from Wikipedia and has separate CC BY-SA terms; see [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
+## Use the web page
 
-The browser uses HTML, CSS, and JavaScript. Model training and the terminal client use Python. The VPS inference service is C++. Its source is in `server.cpp`.
+The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
+
+## Local terminal
+
+With dependencies installed and a model trained, run:
+
+```powershell
+python app.py chat
+```
+
+The local terminal can use your PC GPU. For the tiny C++ server package, see [deploy/README.md](deploy/README.md).
+
+## Languages and license
+
+The chat page uses HTML, CSS, and JavaScript. Training, local terminal chat, and Vercel's serverless API use Python; the optional native inference service is C++. The project code is MIT licensed. The starter dataset has additional attribution and share-alike obligations described in [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).

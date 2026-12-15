@@ -1,12 +1,14 @@
 """A tiny decoder-only language model trained from random initialization."""
 from __future__ import annotations
 import io, json, math, random, string, struct, urllib.request
+import os
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'data'
 CORPUS=DATA/'training.txt'
-CHECKPOINT=DATA/'freeai-model.pt'
+CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
+_INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
 SEED_TEXT=("""FreeAI is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
 
@@ -102,7 +104,10 @@ def train(steps=4000, callback=None):
     for step in range(steps):
         x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
         if step%200==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
-    torch.save({'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps},CHECKPOINT)
+    payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps}
+    torch.save(payload,CHECKPOINT)
+    published=ROOT/'api'/'model.pt'
+    if published.parent.exists(): torch.save(payload,published)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
 def best_device():
@@ -114,13 +119,18 @@ def generate(prompt,max_chars=120,device='cpu'):
     if not CHECKPOINT.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
     if device=='cuda' and not torch.cuda.is_available(): device='cpu'
     if device=='cpu': torch.set_num_threads(min(8,torch.get_num_threads()))
-    saved=torch.load(CHECKPOINT,map_location=device,weights_only=False); vocab=saved['vocab']; stoi={c:i for i,c in enumerate(vocab)}; itos={i:c for i,c in enumerate(vocab)}
-    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
-    prompt_ids=[stoi.get(c,0) for c in prompt][-saved['block_size']:]; idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
+    key=(str(CHECKPOINT.resolve()),device)
+    cached=_INFERENCE_CACHE.get(key)
+    if cached is None:
+        saved=torch.load(CHECKPOINT,map_location=device,weights_only=False); vocab=saved['vocab']
+        TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
+        cached=(model,vocab,saved['block_size']); _INFERENCE_CACHE[key]=cached
+    model,vocab,block_size=cached; stoi={c:i for i,c in enumerate(vocab)}; itos={i:c for i,c in enumerate(vocab)}
+    prompt_ids=[stoi.get(c,0) for c in prompt][-block_size:]; idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
     random.seed(); torch.manual_seed(random.randrange(1_000_000_000))
     with torch.no_grad():
         for _ in range(max_chars):
-            logits=model(idx[:,-saved['block_size']:])[:,-1,:]/0.65; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
+            logits=model(idx[:,-block_size:])[:,-1,:]/0.65; probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
     generated=''.join(itos.get(i,'') for i in idx[0].tolist()); return generated[len(''.join(itos.get(i,'') for i in prompt_ids)):].strip()
 
 def append_training_text(text):

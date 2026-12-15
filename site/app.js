@@ -25,11 +25,11 @@ async function wikiLookup(query){
 async function submit(text){
   if(busy||!text.trim())return;let content=text.trim();document.querySelector('.welcome')?.remove();addMessage('user',content);input.value='';input.style.height='auto';busy=true;send.disabled=true;const wait=addMessage('assistant','Thinking…','typing');
   try{
-    if(onPages&&content.toLowerCase().startsWith('/learn ')){
-      const article=await wikiLookup(content.slice(7).trim());const response=await fetch(`${apiBase()}/api/learn`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(article)});const data=await response.json();if(!response.ok)throw Error(data.error||'Could not save that page');wait.remove();addMessage('assistant',`Saved “${article.title}” to the VPS learning collection. ${article.source}`);return;
+    if(content.toLowerCase().startsWith('/learn ')){
+      const article=await wikiLookup(content.slice(7).trim());const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');learned.unshift(article);localStorage.setItem('freeaiLearned',JSON.stringify(learned.slice(0,5)));wait.remove();addMessage('assistant',`Saved “${article.title}” in this browser. I can use it as context in later chats here. ${article.source}`);return;
     }
-    let context='';
-    if(onPages&&(useWeb||content.toLowerCase().startsWith('/web '))){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context=`${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
+    const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');let context=learned.map(a=>`${a.title}: ${a.text}`).join('\n').slice(0,1200);
+    if(useWeb||content.toLowerCase().startsWith('/web ')){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context+=`\n${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
     history.push({role:'user',content});
     const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
   }catch(e){wait.remove();addMessage('assistant',e.message,'error')}
