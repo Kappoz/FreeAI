@@ -2,7 +2,9 @@
 
 Asteria is an experiment in building a tiny GPT-style language model from random initialization. Its source repository is named FreeAI. You train it on your PC, then Vercel serves the chat website and runs inference on server CPUs. Website visitors do not need a GPU, model installation, API key, or paid AI tokens.
 
-This is not a ChatGPT or Claude replacement. The current model is tiny and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
+This is not a ChatGPT or Claude replacement. The current model is still small and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
+
+The current Vercel-compatible model is 128 wide with 4 transformer layers (about 7 times the parameters of the earlier 64-wide, 2-layer model). Its exported weights remain a few megabytes and fit the current JavaScript inference format. Vercel replies will use more CPU and may be slower. A 1,000-times-larger model would not be practical with this deployment and inference setup.
 
 ## What runs where
 
@@ -22,7 +24,7 @@ The corpus combines WikiText-2 with ten small, original coding packs in `dataset
 
 ### Continuous training and publishing
 
-After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds coding packs to an existing corpus if they have not been included yet. If continuous training is already running when you add new data, stop and restart it so the new examples are loaded. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 total steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
+After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds coding packs to an existing corpus if they have not been included yet. The first run after this model-size change will start from step 0 because the old model's weights do not match the new architecture. If continuous training is already running, stop and restart it to use the new model. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
 
 ## Deploy to Vercel
 

@@ -54,7 +54,7 @@ def torch_modules():
     except ImportError as e: raise RuntimeError('PyTorch is not installed yet. Run: pip install -r requirements.txt') from e
     return torch,nn,F
 
-def model_class():
+def model_class(n_embd=128,n_head=4,n_layer=4):
     torch,nn,F=torch_modules()
     class Block(nn.Module):
         def __init__(self,n_embd,n_head,dropout):
@@ -64,7 +64,7 @@ def model_class():
             z=self.n1(x); length=z.size(1); mask=torch.triu(torch.ones(length,length,device=z.device,dtype=torch.bool),diagonal=1)
             x=x+self.attn(z,z,z,attn_mask=mask,need_weights=False)[0]; return x+self.ff(self.n2(x))
     class TinyGPT(nn.Module):
-        def __init__(self,vocab_size,block_size=128,n_embd=64,n_head=4,n_layer=2):
+        def __init__(self,vocab_size,block_size=128):
             super().__init__(); self.block_size=block_size; self.token=nn.Embedding(vocab_size,n_embd); self.position=nn.Embedding(block_size,n_embd)
             self.blocks=nn.Sequential(*[Block(n_embd,n_head,.1) for _ in range(n_layer)]); self.norm=nn.LayerNorm(n_embd); self.head=nn.Linear(n_embd,vocab_size,bias=False); self.head.weight=self.token.weight
         def forward(self,idx):
@@ -103,7 +103,7 @@ def include_coding_dataset():
         f.write(CODING_MARKER+coding+'\n')
     print(f'Added {len(files)} original coding dataset packs ({len(coding):,} characters) to the local training corpus.',flush=True)
 
-def train(steps=4000, callback=None):
+def train(steps=4000, callback=None, model_config=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
@@ -119,9 +119,10 @@ def train(steps=4000, callback=None):
     general_ids=torch.tensor([stoi[c] for c in general_text],dtype=torch.long)
     coding_ids=torch.tensor([stoi[c] for c in coding_text],dtype=torch.long)
     if len(general_ids)<256 or len(coding_ids)<256: raise RuntimeError('Training collection or coding dataset is too short.')
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,len(coding_ids)//4); batch_size=64 if device=='cuda' else 16
+    model_config=model_config or {'n_embd':128,'n_head':4,'n_layer':4}
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(general_ids)//4,len(coding_ids)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
-    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     def batch():
         code_count=max(1,batch_size//8); general_count=batch_size-code_count
         def sample(source,count):
@@ -135,7 +136,7 @@ def train(steps=4000, callback=None):
     for step in range(steps):
         x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
         if step%200==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
-    payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps}
+    payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps,'model_config':model_config}
     torch.save(payload,CHECKPOINT)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
@@ -157,17 +158,18 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     general_split=max(1,int(len(general_ids)*.95)); code_split=max(1,int(len(coding_ids)*.9))
     train_ids,valid_ids=general_ids[:general_split],general_ids[general_split:]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,len(train_code)//4); batch_size=64 if device=='cuda' else 16
+    model_config={'n_embd':128,'n_head':4,'n_layer':4}
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,len(train_ids)//4,len(train_code)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text and 1/8 coding examples · {len(coding_text):,} coding characters')
-    TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
+    TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     step=0
     if CHECKPOINT.exists():
         saved=torch.load(CHECKPOINT,map_location=device,weights_only=False)
-        if saved.get('vocab')==vocab and saved.get('block_size')==block_size:
+        if saved.get('vocab')==vocab and saved.get('block_size')==block_size and saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2})==model_config:
             model.load_state_dict(saved['state']); step=int(saved.get('step',saved.get('steps',0)))
             if saved.get('optimizer'): opt.load_state_dict(saved['optimizer'])
             report(f'Resuming from step {step:,} · {device.upper()}')
-        else: report('Existing checkpoint does not match the training text; starting a new run.')
+        else: report('The saved checkpoint uses a different model size or dataset; starting this larger model from step 0.')
     else: report(f'Starting continuous training · {device.upper()}')
 
     def batch(source,code_source):
@@ -190,7 +192,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
 
     def save_checkpoint(last_loss):
         payload={'state':model.cpu().state_dict(),'optimizer':opt.state_dict(),'vocab':vocab,'block_size':block_size,
-                 'trained_chars':len(text),'steps':step,'step':step,'training_loss':float(last_loss)}
+                 'trained_chars':len(text),'steps':step,'step':step,'training_loss':float(last_loss),'model_config':model_config}
         temporary=CHECKPOINT.with_suffix('.pt.tmp'); torch.save(payload,temporary); temporary.replace(CHECKPOINT); model.to(device)
         val=validation_loss()
         report_row={'step':step,'saved_at':datetime.now(timezone.utc).isoformat(),'training_loss':float(last_loss),
@@ -254,7 +256,8 @@ def generate(prompt,max_chars=120,device='cpu'):
     cached=_INFERENCE_CACHE.get(key)
     if cached is None:
         saved=torch.load(CHECKPOINT,map_location=device,weights_only=False); vocab=saved['vocab']
-        TinyGPT=model_class(); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
+        model_config=saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2})
+        TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=saved['block_size']).to(device); model.load_state_dict(saved['state']); model.eval()
         cached=(model,vocab,saved['block_size']); _INFERENCE_CACHE[key]=cached
     model,vocab,block_size=cached; stoi={c:i for i,c in enumerate(vocab)}; itos={i:c for i,c in enumerate(vocab)}
     prompt_ids=[stoi.get(c,0) for c in prompt][-block_size:]; idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
