@@ -2,8 +2,10 @@ const messagesEl=document.querySelector('#messages'),form=document.querySelector
 const settingsButton=document.querySelector('#settings'),settingsOverlay=document.querySelector('#settingsOverlay'),closeSettings=document.querySelector('#closeSettings'),themeSelect=document.querySelector('#themeSelect'),explainToggle=document.querySelector('#explainToggle');
 const onPages=location.hostname.endsWith('.github.io');
 let history=[],busy=false,useWeb=false;
-modelSelect.value=localStorage.getItem('asteriaModel')||'asteria-1-pleiades';
-modelSelect.addEventListener('change',()=>localStorage.setItem('asteriaModel',modelSelect.value));
+let preferredModel=localStorage.getItem('asteriaModel')||'asteria-1-pleiades';
+if(![...modelSelect.options].some(option=>option.value===preferredModel)){const option=document.createElement('option');option.value=preferredModel;option.textContent=preferredModel;modelSelect.append(option)}
+modelSelect.value=preferredModel;
+modelSelect.addEventListener('change',()=>{preferredModel=modelSelect.value;localStorage.setItem('asteriaModel',preferredModel)});
 if(!onPages)document.querySelector('#connect').hidden=true;
 function applyTheme(theme){const selected=theme==='dark'?'dark':'light';document.documentElement.dataset.theme=selected;themeSelect.value=selected;localStorage.setItem('asteriaTheme',selected);document.querySelector('meta[name="theme-color"]').content=selected==='dark'?'#17131c':'#7952a6'}
 applyTheme(localStorage.getItem('asteriaTheme'));
@@ -23,7 +25,7 @@ function addMessage(role,text,extra=''){
 }
 async function check(){
   if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';document.querySelector('.live').classList.remove('on');return}
-  try{const s=await(await fetch(`${apiBase()}/api/status`)).json();if(Array.isArray(s.models)&&s.models.length){const selected=modelSelect.value,available=new Set(s.models.map(m=>m.id));modelSelect.replaceChildren(...s.models.map(m=>{const option=document.createElement('option');option.value=m.id;option.textContent=m.name;return option}));modelSelect.value=available.has(selected)?selected:(available.has(s.modelId)?s.modelId:s.models[0].id)}statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
+  try{const s=await(await fetch(`${apiBase()}/api/status`)).json();if(Array.isArray(s.models)&&s.models.length){const available=new Set(s.models.map(m=>m.id));modelSelect.replaceChildren(...s.models.map(m=>{const option=document.createElement('option');option.value=m.id;option.textContent=m.name;return option}));modelSelect.value=available.has(preferredModel)?preferredModel:(available.has(s.modelId)?s.modelId:s.models[0].id)}statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
   catch{statusEl.textContent=onPages?'VPS offline or address is wrong':'Asteria server is offline';document.querySelector('.live').classList.remove('on')}
 }
 check();setInterval(check,15000);
