@@ -2,12 +2,12 @@
   "model": "Asteria 1.1-Faculae (~1.04M parameters)",
   "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
   "latest": {
-    "step": 1869825,
-    "saved_at": "2026-12-16T14:10:16.160382+00:00",
-    "training_loss": 0.9979212284088135,
-    "validation_loss": 1.1300938427448273,
+    "step": 1880000,
+    "saved_at": "2026-12-16T14:23:47.280104+00:00",
+    "training_loss": 0.900859534740448,
+    "validation_loss": 1.0805079489946365,
     "validation_metric": "character-level cross-entropy (nats/character)",
-    "training_characters": 20095840,
+    "training_characters": 20101758,
     "device": "CUDA",
     "model": "Asteria 1.1-Faculae (~1.04M parameters)"
   },
@@ -979,6 +979,16 @@
       "validation_loss": 1.1300938427448273,
       "validation_metric": "character-level cross-entropy (nats/character)",
       "training_characters": 20095840,
+      "device": "CUDA",
+      "model": "Asteria 1.1-Faculae (~1.04M parameters)"
+    },
+    {
+      "step": 1880000,
+      "saved_at": "2026-12-16T14:23:47.280104+00:00",
+      "training_loss": 0.900859534740448,
+      "validation_loss": 1.0805079489946365,
+      "validation_metric": "character-level cross-entropy (nats/character)",
+      "training_characters": 20101758,
       "device": "CUDA",
       "model": "Asteria 1.1-Faculae (~1.04M parameters)"
     }
