@@ -35,6 +35,7 @@ MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
 FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
 FACULAE_CHECKPOINT=DATA/'asteria-1-1-faculae.pt'
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
+MAX_GENERATION_CHARS=2048
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
                 {'id':'asteria-1-1-faculae','name':'Asteria 1.1-Faculae'},
                 {'id':'asteria-1-instruct','name':'Asteria 1-Pleiades Instruct'}]
@@ -707,7 +708,7 @@ def best_device():
     torch,_,_=torch_modules()
     return 'cuda' if torch.cuda.is_available() else 'cpu'
 
-def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades',seed=None,allow_code=True):
+def generate(prompt,max_chars=None,device='cpu',model_id='asteria-1-pleiades',seed=None,allow_code=True):
     torch,_,_=torch_modules()
     checkpoint=model_checkpoint(model_id)
     if not checkpoint.exists(): raise RuntimeError('Your model has not been trained yet. Run: python app.py train')
@@ -728,9 +729,9 @@ def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades',see
         torch.manual_seed(int(seed))
     blocked={stoi[char] for char in '`{}[];<>_#=' if char in stoi} if not allow_code else set()
     code_words=('public','private','protected','static','void','class','interface','implements','extends','function','const','let','var','def','import','package','namespace','console','print','system','string','boolean','execute')
-    generated=''
+    generated=''; generation_limit=MAX_GENERATION_CHARS if max_chars is None else min(MAX_GENERATION_CHARS,max(1,int(max_chars)))
     with torch.no_grad():
-        for _ in range(max_chars):
+        for _ in range(generation_limit):
             logits=model(idx[:,-block_size:])[:,-1,:]/0.65
             if blocked:
                 logits[:,list(blocked)]=-float('inf')
@@ -745,7 +746,10 @@ def generate(prompt,max_chars=120,device='cpu',model_id='asteria-1-pleiades',see
                         if next_id is not None: logits[:,next_id]=-float('inf')
             probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
             generated+=itos.get(int(nxt.item()),'')
-    generated=''.join(itos.get(i,'') for i in idx[0].tolist()); return generated[len(''.join(itos.get(i,'') for i in prompt_ids)):].strip()
+            if '\nQuestion:' in generated or '\nSource:' in generated: break
+    generated=''.join(itos.get(i,'') for i in idx[0].tolist()); reply=generated[len(''.join(itos.get(i,'') for i in prompt_ids)):]
+    for marker in ('\nQuestion:','\nSource:'): reply=reply.split(marker,1)[0]
+    return reply.strip()
 
 def append_training_text(text):
     DATA.mkdir(exist_ok=True)

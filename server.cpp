@@ -83,7 +83,7 @@ struct Model {
     for(size_t v=0;v<vocab;++v)for(size_t j=0;j<d;++j)logits[v]+=token[v*d+j]*z[(n-1)*d+j];
     return logits;
   }
-  std::string generate(const std::string& prompt,size_t max_new=120,bool allow_code=true) const {
+  std::string generate(const std::string& prompt,size_t max_new=2048,bool allow_code=true) const {
     std::vector<int> seq; seq.reserve(block+max_new);
     for(unsigned char c:prompt){auto it=ids.find(c);seq.push_back(it==ids.end()?ids.at(' '):it->second);}
     if(seq.empty())seq.push_back(ids.at(' '));
@@ -171,7 +171,7 @@ int main(){
         std::string context=json_string(body,"context");
         if(context.empty()){std::ifstream learned("data/learned.txt",std::ios::binary|std::ios::ate);if(learned){size_t size=(size_t)learned.tellg();size_t take=std::min((size_t)1000,size);learned.seekg(size-take);context.resize(take);learned.read(&context[0],take);}}
         if(context.size()>48)context=context.substr(context.size()-48);
-        bool coding=is_coding_request(text);std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";if(coding)prompt=coding_prompt(text,retrieve_code_example(text,coding_examples),model.block);std::string answer=model.generate(prompt,120,coding);
+        bool coding=is_coding_request(text);std::string prompt=(context.empty()?"":"Context: "+context+"\n")+"Question: "+text+"\nAnswer:";if(coding)prompt=coding_prompt(text,retrieve_code_example(text,coding_examples),model.block);std::string answer=model.generate(prompt,2048,coding);
         respond(fd,200,"{\"reply\":\""+escape_json(answer)+"\"}",origin);close(fd);continue;}
       respond(fd,404,"{\"error\":\"Not found\"}",origin);close(fd);
     }

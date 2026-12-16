@@ -46,7 +46,7 @@ module.exports = async function handler(req, res) {
     }
     const codingRequest=isCodingRequest(question);
     if(codingRequest) prompt=codingPrompt(question,retrieveCodeExample(question),m.block);
-    const reply = generate(prompt, 120, modelId, codingRequest);
+    const reply = generate(prompt, undefined, modelId, codingRequest);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');

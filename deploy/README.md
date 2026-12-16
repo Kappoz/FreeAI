@@ -26,4 +26,4 @@ The Pages UI needs an HTTPS API address. Open the Pages site, choose **Connect s
 
 The terminal client asks once for the same HTTPS server address and saves it locally in the ignored `data/server-url.txt` file.
 
-The service binds one request at a time, limits replies to 120 characters, and rejects messages sent less than 750 ms apart. Its public endpoint has no user accounts; anyone who knows the address can use it, so share it only as widely as you intend.
+The service binds one request at a time and stops a reply at a learned prompt boundary, with a 2,048-character safety ceiling if no boundary appears. It rejects messages sent less than 750 ms apart. Its public endpoint has no user accounts; anyone who knows the address can use it, so share it only as widely as you intend.

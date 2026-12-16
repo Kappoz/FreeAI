@@ -63,7 +63,7 @@ def is_coding_request(text):
     if re.search(coding_terms,text): return True
     return bool(re.search(r'\b(make|write|build|create|generate|fix|implement)\b.{0,60}\b(app|website|webpage|game|bot|program|script|function|class|code)\b|\bcode\s+me\b',text))
 
-def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades', max_chars=120):
+def answer(messages, use_web=False, device='cpu', model_id='asteria-1-pleiades', max_chars=None):
     if not messages: raise ValueError('Write a message first.')
     user_text = messages[-1]['content'].strip()
     if not user_text: raise ValueError('Write a message first.')
@@ -219,7 +219,7 @@ def cli():
             continue
         history.append({'role':'user','content':text})
         try:
-            reply=answer(history,command.startswith('/web '),device=device,model_id=model_id,max_chars=320)
+            reply=answer(history,command.startswith('/web '),device=device,model_id=model_id)
             print('\n'+paint(model_name()+' › ','95;1')+reply+'\n')
             history.append({'role':'assistant','content':reply})
         except Exception as e:
