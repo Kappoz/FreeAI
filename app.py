@@ -237,6 +237,7 @@ if __name__=='__main__':
             model_config=scratch_ai.FACULAE_CONFIG,
             weights_path=scratch_ai.ROOT/'api'/'models'/'asteria-1-1-faculae.bin',
             public_benchmark_path=scratch_ai.ROOT/'site'/'benchmark-faculae.json',
+            qwen_feedback_every=20000,
         )
     elif cmd=='export': print('Exported server weights to',scratch_ai.export_vps())
     elif cmd=='finetune': scratch_ai.fine_tune_instructions()

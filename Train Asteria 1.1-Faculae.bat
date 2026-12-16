@@ -16,6 +16,7 @@ echo Its saved layers and step count are preserved; Pleiades stays unchanged.
 echo The old checkpoint is archived; the optimizer starts fresh for the deeper network.
 echo Expect each training step and web reply to take longer than before.
 echo Each model saves every 1,000 steps and publishes every 20,000 steps.
+echo Qwen checks Asteria every 20,000 steps, adds clean corrections, then training continues.
 echo Both training windows share your GPU, so each may train more slowly.
 .venv\Scripts\python.exe app.py train-faculae
 pause

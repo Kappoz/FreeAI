@@ -27,7 +27,8 @@ DOLLY_LONG_MARKER='\n\n=== LONG GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
 OASST_LONG_MARKER='\n\n=== LONG GENERAL TEXT DATASET: OPENASSISTANT OASST1 v1 ===\n'
 WIKITEXT103_MARKER='\n\n=== LONG GENERAL TEXT DATASET: WIKITEXT-103 v1 ===\n'
 PG19_MARKER='\n\n=== LONG GENERAL TEXT DATASET: PG-19 BOOK SAMPLE v1 ===\n'
-QWEN_TEACHER_MARKER='\n\n=== LOCAL TEACHER DATASET: QWEN3-0.6B v1 ===\n'
+QWEN_TEACHER_MARKER='\n\n=== LOCAL QWEN TEACHER CORRECTIONS v2 ===\n'
+LEGACY_QWEN_TEACHER_MARKER='\n\n=== LOCAL TEACHER DATASET: QWEN3-0.6B v1 ===\n'
 INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/resolve/0a3d26cb06ff546557ebfb5f2b8edb682f18d4e2/training.jsonl'
 INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
@@ -176,7 +177,7 @@ def import_binary_checkpoint(source,output):
     import numpy as np
     torch,_,_=torch_modules(); raw=source.read_bytes()
     magic,vocab_size,block_size,dim,heads,layers,version=struct.unpack_from('<8s6I',raw)
-    if magic!=b'FREAI001' or version!=1 or not vocab_size or not block_size or not dim or not heads or layers>16:
+    if magic!=b'FREAI001' or version!=1 or not vocab_size or not block_size or not dim or not heads or layers>64:
         raise RuntimeError('The published Asteria weights have an unsupported format.')
     offset=struct.calcsize('<8s6I'); vocab=[chr(value) for value in raw[offset:offset+vocab_size]]; offset+=vocab_size
     state={}
@@ -311,16 +312,24 @@ def include_general_datasets():
         existing=existing[:insert_at]+section+existing[insert_at:]
         temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(existing,encoding='utf8'); temporary.replace(CORPUS)
         print(f'Added {examples:,} {label} examples ({len(text):,} characters).',flush=True)
-    if QWEN_TEACHER_MARKER not in existing and QWEN_TEACHER_TEXT.exists():
-        text=clean_text(QWEN_TEACHER_TEXT.read_text(encoding='utf8'))
-        if text.strip():
-            coding_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER) if (position:=existing.find(token))>=0]
-            insert_at=min(coding_positions) if coding_positions else len(existing)
-            section='\n\n'+QWEN_TEACHER_MARKER+text+'\n'
-            existing=existing[:insert_at]+section+existing[insert_at:]
-            temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(existing,encoding='utf8'); temporary.replace(CORPUS)
+    if QWEN_TEACHER_TEXT.exists():
+        text=clean_text(QWEN_TEACHER_TEXT.read_text(encoding='utf8')).strip()
+        if text:
+            old_marker=next((marker for marker in (QWEN_TEACHER_MARKER,LEGACY_QWEN_TEACHER_MARKER) if marker in existing),'')
+            marker_at=existing.find(old_marker) if old_marker else -1
+            if marker_at>=0:
+                end_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER)
+                               if (position:=existing.find(token,marker_at+len(old_marker)))>=0]
+                end_at=min(end_positions) if end_positions else len(existing)
+                updated=existing[:marker_at]+QWEN_TEACHER_MARKER+text+'\n\n'+existing[end_at:]
+            else:
+                coding_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER) if (position:=existing.find(token))>=0]
+                insert_at=min(coding_positions) if coding_positions else len(existing)
+                updated=existing[:insert_at]+'\n\n'+QWEN_TEACHER_MARKER+text+'\n'+existing[insert_at:]
+            if updated!=existing:
+                temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(updated,encoding='utf8'); temporary.replace(CORPUS)
             examples=sum(1 for line in text.splitlines() if line.startswith('Question: '))
-            print(f'Added {examples:,} local Qwen teacher examples ({len(text):,} characters) as a separate training source.',flush=True)
+            print(f'Synced {examples:,} local Qwen teacher examples ({len(text):,} characters) as a separate training source.',flush=True)
 
 def download_dataset_file(url,path,label,minimum_size):
     DATA.mkdir(exist_ok=True)
@@ -576,7 +585,7 @@ def prepare_instruction_dataset(max_chars=512):
 def split_general_sections(text):
     """Return separate text sources so small sources are not drowned out by WikiText."""
     source_markers=(IDENTITY_MARKER,DOLLY_MARKER,OASST_MARKER,DOLLY_LONG_MARKER,OASST_LONG_MARKER,
-                    WIKITEXT103_MARKER,PG19_MARKER,QWEN_TEACHER_MARKER)
+                    WIKITEXT103_MARKER,PG19_MARKER,LEGACY_QWEN_TEACHER_MARKER,QWEN_TEACHER_MARKER)
     found=sorted((text.find(marker),marker) for marker in source_markers if text.find(marker)>=0)
     if not found: return [text]
     sections=[]; start=0
@@ -651,9 +660,34 @@ def train(steps=4000, callback=None, model_config=None):
     torch.save(payload,CHECKPOINT)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
+def generate_training_answer(torch, model, vocab, block_size, prompt, device, max_chars=180):
+    """Generate a short answer from the live training weights for teacher feedback."""
+    model.eval()
+    try:
+        stoi={char:index for index,char in enumerate(vocab)}
+        itos={index:char for index,char in enumerate(vocab)}
+        prompt_ids=[stoi.get(char,0) for char in prompt][-block_size:]
+        idx=torch.tensor([prompt_ids or [0]],dtype=torch.long,device=device)
+        generated=[]
+        with torch.inference_mode():
+            for _ in range(max_chars):
+                logits=model(idx[:,-block_size:])[:,-1,:]/0.65
+                nxt=torch.multinomial(torch.softmax(logits,dim=-1),1)
+                idx=torch.cat([idx,nxt],dim=1)
+                generated.append(itos.get(int(nxt.item()),''))
+                answer=''.join(generated)
+                if any(marker in answer for marker in (ANSWER_END_MARKER,'\nQuestion:','\nSource:')):
+                    break
+        answer=''.join(generated)
+        for marker in (ANSWER_END_MARKER,'\nQuestion:','\nSource:'):
+            answer=answer.split(marker,1)[0]
+        return answer.strip()
+    finally:
+        model.train()
+
 def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, checkpoint_path=None,
-                  model_config=None, weights_path=None, public_benchmark_path=None):
-    """Resume training forever; checkpoint locally and periodically publish weights + validation metrics."""
+                  model_config=None, weights_path=None, public_benchmark_path=None, qwen_feedback_every=0):
+    """Resume training forever; checkpoint, publish, and optionally integrate periodic Qwen corrections."""
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
@@ -669,11 +703,19 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     if not dataset_markers: raise RuntimeError('The coding dataset marker is missing from the training corpus.')
     marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
+    teacher_marker=next((item for item in (QWEN_TEACHER_MARKER,LEGACY_QWEN_TEACHER_MARKER) if item in general_text),'')
+    teacher_text=''
+    if teacher_marker:
+        teacher_at=general_text.index(teacher_marker)
+        teacher_text=general_text[teacher_at+len(teacher_marker):]
+        general_text=general_text[:teacher_at]
     general_text=add_answer_end_markers(general_text); coding_text=add_answer_end_markers(coding_text)
-    report(f'Added an end-of-answer marker to {general_text.count(ANSWER_END_MARKER)+coding_text.count(ANSWER_END_MARKER):,} training examples.')
+    teacher_text=add_answer_end_markers(clean_text(teacher_text))
+    report(f'Added an end-of-answer marker to {general_text.count(ANSWER_END_MARKER)+teacher_text.count(ANSWER_END_MARKER)+coding_text.count(ANSWER_END_MARKER):,} training examples.')
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
     general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
+    teacher_ids=torch.tensor([stoi.get(c,0) for c in teacher_text],dtype=torch.long) if len(teacher_text)>0 else None
     coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
     multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
     if min(map(len,general_ids))<256 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
@@ -691,6 +733,7 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     if not valid_ids or not validation_general: raise RuntimeError('The training collection needs a larger text source for validation.')
     device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(validation_general)//4,min(code_sources)//4); batch_size=training_batch_size(torch,model_config,device)
     report(f'Training mix: about 7/8 general text across {len(train_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
+    if teacher_ids is not None: report(f'Qwen teacher examples loaded as a separate source · {len(teacher_text):,} characters.')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters · batch {batch_size} · {device.upper()}')
     step=0
@@ -724,10 +767,11 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
             report(f'Archived the previous checkpoint at {archive}. Starting the new {model_name(model_config)} from fresh weights at step 0; the training text is kept.')
     else: report(f'Starting continuous training · {device.upper()}')
 
-    def batch(sources,code_source,multi_source):
+    def batch(sources,code_source,multi_source,teacher_source=None):
         code_count=batch_size//8
         if random.random()<(batch_size%8)/8: code_count+=1
-        general_count=batch_size-code_count
+        teacher_count=max(1,(batch_size-code_count)//16) if teacher_source is not None and len(teacher_source)>block_size+1 else 0
+        general_count=batch_size-code_count-teacher_count
         def sample(tokens,count):
             pairs=[]
             for _ in range(count):
@@ -739,7 +783,9 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
         for _ in range(code_count):
             use_multi=len(multi_source)>block_size+1 and (not len(code_source) or random.random()<0.5)
             cx,cy=sample([multi_source if use_multi else code_source],1); code_x.extend(cx); code_y.extend(cy)
-        x=torch.stack(xs+code_x).to(device); y=torch.stack(ys+code_y).to(device)
+        teacher_x=[]; teacher_y=[]
+        if teacher_count: teacher_x,teacher_y=sample([teacher_source],teacher_count)
+        x=torch.stack(xs+code_x+teacher_x).to(device); y=torch.stack(ys+code_y+teacher_y).to(device)
         order=torch.randperm(batch_size,device=device)
         return x[order],y[order]
 
@@ -808,11 +854,54 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
             if lock_fd is not None:
                 os.close(lock_fd); lock_path.unlink(missing_ok=True)
 
+    def run_qwen_round():
+        nonlocal teacher_ids,text,x,y,logits,loss
+        import qwen_feedback
+        cache=Path('D:/AsteriaQwenCache')
+        if not cache.parent.exists(): cache=Path(os.environ.get('LOCALAPPDATA',str(DATA)))/'AsteriaQwenCache'
+        os.environ.setdefault('HF_HOME',str(cache)); os.environ.setdefault('HF_HUB_DISABLE_TELEMETRY','1')
+        prompts=json.loads(qwen_feedback.PROMPTS_FILE.read_text(encoding='utf8')) if qwen_feedback.PROMPTS_FILE.exists() else qwen_feedback.load_practice_set()
+        if not qwen_feedback.PROMPTS_FILE.exists(): qwen_feedback.write_json(qwen_feedback.PROMPTS_FILE,prompts)
+        report(f'Qwen feedback · generating {len(prompts)} answers from the live Faculae weights…')
+        attempts=[]
+        for index,record in enumerate(prompts,1):
+            report(f'Qwen feedback · Asteria answer {index}/{len(prompts)}…')
+            attempts.append(generate_training_answer(torch,model,vocab,block_size,
+                f"Question: {record['question']}\nAnswer:",device))
+        del x,y,logits,loss
+        opt.zero_grad(set_to_none=True)
+        model.cpu()
+        for state in opt.state.values():
+            for key,value in state.items():
+                if torch.is_tensor(value) and key!='step': state[key]=value.cpu()
+        if device=='cuda':
+            torch.cuda.synchronize(); torch.cuda.empty_cache()
+        try:
+            teacher_id,teacher_device,teacher_dtype=qwen_feedback.choose_feedback_teacher(torch)
+            report(f'Qwen feedback · checking with {teacher_id} on {teacher_device.upper()}…')
+            added,_,_=qwen_feedback.review_attempts(torch,teacher_id,teacher_device,teacher_dtype,
+                prompts,attempts,step,report=report)
+        finally:
+            model.to(device)
+            for state in opt.state.values():
+                for key,value in state.items():
+                    if torch.is_tensor(value) and key!='step': state[key]=value.to(device)
+            model.train()
+            if device=='cuda': torch.cuda.empty_cache()
+        if added:
+            include_coding_dataset()
+            text=clean_text(CORPUS.read_text(encoding='utf8'))
+            teacher_text=add_answer_end_markers(clean_text(QWEN_TEACHER_TEXT.read_text(encoding='utf8')))
+            if teacher_text:
+                teacher_ids=torch.tensor([stoi.get(char,0) for char in teacher_text],dtype=torch.long)
+            report(f'Qwen corrections are now in the active training mix · {added} answer(s) added or improved. Training continues.')
+
     model.train(); last_loss=float('nan'); last_row=None
-    report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps · Ctrl+C saves and publishes before stopping.')
+    feedback_note=f' · Qwen feedback every {qwen_feedback_every:,} steps' if qwen_feedback_every else ''
+    report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps{feedback_note} · Ctrl+C saves and publishes before stopping.')
     try:
         while True:
-            x,y=batch(train_ids,train_code,train_multi); logits=model(x)
+            x,y=batch(train_ids,train_code,train_multi,teacher_ids); logits=model(x)
             loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True)
             loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
             step+=1; last_loss=float(loss.item())
@@ -822,6 +911,14 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
             if step%publish_every==0:
                 if last_row is None or last_row['step']!=step: last_row=save_checkpoint(last_loss)
                 publish(last_row)
+            if qwen_feedback_every and step%qwen_feedback_every==0:
+                if last_row is None or last_row['step']!=step: last_row=save_checkpoint(last_loss)
+                try:
+                    run_qwen_round()
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:
+                    report(f'Qwen feedback round failed; training continues from the saved checkpoint: {e}')
     except KeyboardInterrupt:
         if math.isnan(last_loss): last_loss=0.0
         last_row=save_checkpoint(last_loss)
