@@ -47,7 +47,11 @@ module.exports = async function handler(req, res) {
     }
     const codingRequest=isCodingRequest(question);
     if(codingRequest) prompt=codingPrompt(question,retrieveCodeExample(question),m.block);
-    const reply = generate(prompt, undefined, modelId, codingRequest);
+    // Faculae has eight times as many layers as Pleiades. Keep its serverless
+    // CPU response budget short so one answer is less likely to hit Vercel's
+    // invocation limit; local GPU generation keeps its separate longer limit.
+    const responseBudget=modelId==='asteria-1-1-faculae'?96:undefined;
+    const reply = generate(prompt, responseBudget, modelId, codingRequest);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');
