@@ -11,8 +11,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Asteria 1.1-Faculae will train as a separate 1.04M-parameter model.
-echo Pleiades and its checkpoint remain separate and unchanged.
+echo Asteria 1.1-Faculae will expand in place to about 2.04M parameters.
+echo Its saved layers and step count are preserved; Pleiades stays unchanged.
+echo The old checkpoint is archived; the optimizer starts fresh for the wider network.
 echo Each model saves every 1,000 steps and publishes every 20,000 steps.
 echo Both training windows share your GPU, so each may train more slowly.
 .venv\Scripts\python.exe app.py train-faculae

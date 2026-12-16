@@ -4,7 +4,7 @@ Asteria is an experiment in building a tiny GPT-style language model from random
 
 This is not a ChatGPT or Claude replacement. The current model is still small and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
 
-**Asteria 1-Pleiades** remains the 128-wide, 4-layer model (about 823,000 unique trainable parameters). **Asteria 1.1-Faculae** is a separate 144-wide, 4-layer model with about 1.04 million unique trainable parameters. Both fit the existing JavaScript weight format; the larger model may be slower on Vercel's CPU.
+**Asteria 1-Pleiades** remains the 128-wide, 4-layer model (about 823,000 unique trainable parameters). **Asteria 1.1-Faculae** is a 144-wide, 8-layer model with about 2.04 million parameters. It keeps its model name and checkpoint; the four existing layers are copied into the expanded network, four near-identity layers are added, and the saved step count is preserved. Pleiades is unchanged.
 
 ## What runs where
 
@@ -17,10 +17,14 @@ This is not a ChatGPT or Claude replacement. The current model is still small an
 
 1. Install Python 3.12 or newer.
 2. Double-click **Train and Export Model.bat**.
-3. The script downloads WikiText-2, Dolly 15K, and OpenAssistant OASST1, filters the new sources to short English examples, adds the bundled coding examples, trains the model, and exports the weights. Dataset files and the checkpoint stay in the local, Git-ignored `data/` folder; the small exported model updates `api/model.bin`.
+3. The script downloads WikiText-2, a sampled portion of WikiText-103, Dolly 15K, and OpenAssistant OASST1, keeps both short and longer conversational examples, adds the bundled coding examples, trains the model, and exports the weights. WikiText-103's two training shards total about 314 MB and are downloaded once. Dataset files and the checkpoint stay in the local, Git-ignored `data/` folder; the small exported model updates `api/model.bin`.
 4. Commit and push the updated `api/model.bin` when you want Vercel to serve the new weights. Vercel redeploys from GitHub.
 
-The corpus combines three general text sources (WikiText-2, short Dolly 15K instruction examples, and short English OpenAssistant conversations), ten small original coding packs in `datasets/`, 11,079 filtered examples from a TypeScript-heavy coding instruction source, and 2,048 short examples across seven programming languages. General text batches sample evenly across the available general sources, so Wikipedia does not drown out the smaller conversation sets. The public datasets are downloaded once into the ignored `data/` folder. See [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md) for sources and terms. Training samples roughly one coding sequence in every eight, split between the existing coding corpus and the multi-language examples. Training time depends on your PC and number of steps. The default is 4,000 steps.
+The corpus combines WikiText-2 and a deterministic sample of WikiText-103 with short and longer Dolly 15K and OpenAssistant examples. Longer instruction answers can be 512–4,096 characters. It also includes a small owner-provided identity set, a small pinned sample of full-length PG-19 books, ten original coding packs, 11,079 filtered code examples, and 2,048 examples across seven programming languages. General text batches sample evenly across their sources so book text does not drown out conversation examples. Downloaded data stays in the ignored `data/` folder. See [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md) for source and license details. Training samples roughly one coding sequence in every eight, split between the coding sources. Training time depends on your PC and number of steps. The default is 4,000 steps.
+
+### Local Qwen teacher examples
+
+Double-click **Generate Qwen Teacher Data.bat** to use local Qwen3-1.7B to draft answers for 50 questions from the downloaded Dolly and OpenAssistant text datasets. The first run downloads about 4.1 GB of model files; they are cached on D: when available, otherwise in the Windows local app-data folder. Generation uses the CPU by default and checks available memory before loading. To use the GPU when it is free, run `python qwen_teacher.py --device cuda`. It writes candidate answers to `data/qwen3-teacher-candidates.txt`, which stays out of Git and is never included in training automatically. Review and correct candidates, copy only approved Q&A pairs to `data/qwen3-teacher-approved.txt`, then restart training; that file is added as its own balanced general-text source. Asteria keeps its random initialization and checkpoint, while learning from approved Qwen-written examples in its training data.
 
 ### Instruction-tuned candidate
 
@@ -30,7 +34,7 @@ When continuous pretraining is paused, double-click **Fine-tune Asteria 1.bat** 
 
 Double-click **Train Forever and Publish.bat** to resume Pleiades continuously. It keeps using its existing checkpoint and saves every 1,000 steps. Every 20,000 steps it publishes Pleiades weights to `api/model.bin` and its benchmark to [`site/benchmark.json`](site/benchmark.json).
 
-Double-click **Train Asteria 1.1-Faculae.bat** to train Faculae at the same time. It starts from fresh weights at step 0, uses a separate checkpoint at `data/asteria-1-1-faculae.pt`, and leaves Pleiades' checkpoint untouched. It publishes separate weights to `api/models/asteria-1-1-faculae.bin` and its benchmark to `site/benchmark-faculae.json` every 20,000 steps. After the first publish deploys, Faculae appears beside Pleiades in the website model menu. Both training processes share your GPU, so each may run slower. Press **Ctrl+C** in either window to save and publish that model before stopping it. Keep the PC on; endless training can overfit rather than steadily improve chat quality.
+Double-click **Train Asteria 1.1-Faculae.bat** to continue Faculae. Before its next run, stop the open Faculae training window with **Ctrl+C** and wait for it to close, so it saves cleanly. Then reopen the batch file once. It archives the old checkpoint and expands Faculae in place while preserving its trained layers and step count; the optimizer state starts fresh for the larger network. Pleiades and its checkpoint stay untouched. Faculae publishes to `api/models/asteria-1-1-faculae.bin` and `site/benchmark-faculae.json` every 20,000 steps. Training windows share your GPU, so running more at once may slow each one down.
 
 After a code update to training, press **Ctrl+C** in each open training window and restart its batch file. Each process resumes its own saved checkpoint, while loading the updated training examples.
 

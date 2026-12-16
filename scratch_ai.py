@@ -12,12 +12,22 @@ CHECKPOINT=Path(os.getenv('FREEAI_CHECKPOINT', str(DATA/'freeai-model.pt')))
 INSTRUCT_CHECKPOINT=DATA/'asteria-1-instruct.pt'
 _INFERENCE_CACHE={}
 WIKITEXT_URL='https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/train-00000-of-00001.parquet'
+WIKITEXT103_URLS=(
+    'https://huggingface.co/datasets/Salesforce/wikitext/resolve/b08601e/wikitext-103-raw-v1/train-00000-of-00002.parquet',
+    'https://huggingface.co/datasets/Salesforce/wikitext/resolve/b08601e/wikitext-103-raw-v1/train-00001-of-00002.parquet',
+)
 CODING_MARKER='\n\n=== ASTERIA CODING DATASETS v2 ===\n'
 LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 EXTERNAL_CODING_MARKER='\n\n=== FILTERED CODE-TRAINING-IL EXAMPLES v1 ===\n'
 MULTILANG_MARKER='\n\n=== MULTI-LANGUAGE CODING DATASET v1 ===\n'
+IDENTITY_MARKER='\n\n=== ASTERIA IDENTITY (OWNER-PROVIDED) v1 ===\n'
 DOLLY_MARKER='\n\n=== GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
 OASST_MARKER='\n\n=== GENERAL TEXT DATASET: OPENASSISTANT OASST1 v1 ===\n'
+DOLLY_LONG_MARKER='\n\n=== LONG GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
+OASST_LONG_MARKER='\n\n=== LONG GENERAL TEXT DATASET: OPENASSISTANT OASST1 v1 ===\n'
+WIKITEXT103_MARKER='\n\n=== LONG GENERAL TEXT DATASET: WIKITEXT-103 v1 ===\n'
+PG19_MARKER='\n\n=== LONG GENERAL TEXT DATASET: PG-19 BOOK SAMPLE v1 ===\n'
+QWEN_TEACHER_MARKER='\n\n=== LOCAL TEACHER DATASET: QWEN3-0.6B v1 ===\n'
 INSTRUCT_DATA_URL='https://huggingface.co/datasets/BrainboxAI/code-training-il/resolve/0a3d26cb06ff546557ebfb5f2b8edb682f18d4e2/training.jsonl'
 INSTRUCT_RAW=DATA/'code-training-il.jsonl'
 INSTRUCT_TEXT=DATA/'code-training-il-filtered.txt'
@@ -30,9 +40,19 @@ DOLLY_TEXT=DATA/'dolly-15k-filtered.txt'
 OASST_DATA_URL='https://huggingface.co/datasets/OpenAssistant/oasst1/resolve/fdf72ae0827c1cda404aff25b6603abec9e3399b/2023-04-12_oasst_ready.messages.jsonl.gz'
 OASST_RAW=DATA/'oasst1-ready.messages.jsonl.gz'
 OASST_TEXT=DATA/'oasst1-filtered.txt'
+DOLLY_RAW_LONG_TEXT=DATA/'dolly-15k-long-filtered.txt'
+OASST_RAW_LONG_TEXT=DATA/'oasst1-long-filtered.txt'
+WIKITEXT103_FILES=(DATA/'wikitext-103-train-00000.parquet',DATA/'wikitext-103-train-00001.parquet')
+WIKITEXT103_TEXT=DATA/'wikitext-103-sampled.txt'
+IDENTITY_DATASET=ROOT/'datasets'/'asteria_identity.txt'
+PG19_TEXT=DATA/'pg19-selected-books.txt'
+PG19_REVISION='217f9837c7bc0f95e57984ffbfead40939abc451'
+PG19_ROWS=(100,500,5000,7000,9000,11000,13000)
+QWEN_TEACHER_TEXT=DATA/'qwen3-teacher-approved.txt'
 CODE_EXAMPLES_FILE=ROOT/'api'/'coding-examples.tsv'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
-FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
+FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':8}
+FACULAE_PREVIOUS_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
 FACULAE_CHECKPOINT=DATA/'asteria-1-1-faculae.pt'
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MAX_GENERATION_CHARS=2048
@@ -101,7 +121,8 @@ def model_class(n_embd=128,n_head=4,n_layer=4):
 
 def model_name(config):
     if config==MODEL_CONFIG: return 'Asteria 1-Pleiades'
-    if config==FACULAE_CONFIG: return 'Asteria 1.1-Faculae (~1.04M parameters)'
+    if config==FACULAE_CONFIG: return 'Asteria 1.1-Faculae (~2.04M parameters)'
+    if config==FACULAE_PREVIOUS_CONFIG: return 'Asteria 1.1-Faculae (pre-upgrade ~1.04M parameters)'
     if config==LEGACY_MODEL_CONFIG: return 'Asteria 0'
     return 'Asteria scratch GPT'
 
@@ -203,7 +224,6 @@ def include_coding_dataset():
         coding,examples=prepare_multilanguage_dataset()
         with CORPUS.open('a',encoding='utf8') as f: f.write(MULTILANG_MARKER+coding+'\n')
         print(f'Added {examples:,} balanced multi-language coding examples ({len(coding):,} characters).',flush=True)
-    export_code_examples()
 
 def export_code_examples():
     """Create a compact inference-time reference index from the original coding packs."""
@@ -261,8 +281,13 @@ def coding_prompt(question,example,block_size=128):
 def include_general_datasets():
     """Insert each general text source before the coding sections in the corpus."""
     existing=CORPUS.read_text(encoding='utf8')
-    for marker,prepare,label in ((DOLLY_MARKER,prepare_dolly_dataset,'Dolly 15K'),
-                                 (OASST_MARKER,prepare_oasst_dataset,'OpenAssistant OASST1')):
+    for marker,prepare,label in ((IDENTITY_MARKER,prepare_identity_dataset,'Asteria identity'),
+                                 (DOLLY_MARKER,prepare_dolly_dataset,'Dolly 15K'),
+                                 (OASST_MARKER,prepare_oasst_dataset,'OpenAssistant OASST1'),
+                                 (DOLLY_LONG_MARKER,prepare_dolly_long_dataset,'long Dolly 15K'),
+                                 (OASST_LONG_MARKER,prepare_oasst_long_dataset,'long OpenAssistant OASST1'),
+                                 (WIKITEXT103_MARKER,prepare_wikitext103_dataset,'WikiText-103 article sample'),
+                                 (PG19_MARKER,prepare_pg19_dataset,'PG-19 public-domain book sample')):
         if marker in existing: continue
         text,examples=prepare()
         coding_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER) if (position:=existing.find(token))>=0]
@@ -270,7 +295,17 @@ def include_general_datasets():
         section='\n\n'+marker+clean_text(text)+'\n'
         existing=existing[:insert_at]+section+existing[insert_at:]
         temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(existing,encoding='utf8'); temporary.replace(CORPUS)
-        print(f'Added {examples:,} short {label} text examples ({len(text):,} characters).',flush=True)
+        print(f'Added {examples:,} {label} examples ({len(text):,} characters).',flush=True)
+    if QWEN_TEACHER_MARKER not in existing and QWEN_TEACHER_TEXT.exists():
+        text=clean_text(QWEN_TEACHER_TEXT.read_text(encoding='utf8'))
+        if text.strip():
+            coding_positions=[position for token in (LEGACY_CODING_MARKER,CODING_MARKER) if (position:=existing.find(token))>=0]
+            insert_at=min(coding_positions) if coding_positions else len(existing)
+            section='\n\n'+QWEN_TEACHER_MARKER+text+'\n'
+            existing=existing[:insert_at]+section+existing[insert_at:]
+            temporary=CORPUS.with_suffix('.txt.tmp'); temporary.write_text(existing,encoding='utf8'); temporary.replace(CORPUS)
+            examples=sum(1 for line in text.splitlines() if line.startswith('Question: '))
+            print(f'Added {examples:,} local Qwen teacher examples ({len(text):,} characters) as a separate training source.',flush=True)
 
 def download_dataset_file(url,path,label,minimum_size):
     DATA.mkdir(exist_ok=True)
@@ -284,6 +319,11 @@ def download_dataset_file(url,path,label,minimum_size):
         if temporary.stat().st_size<minimum_size: raise RuntimeError(f'The {label} download was unexpectedly small.')
         temporary.replace(path)
     finally: temporary.unlink(missing_ok=True)
+
+def prepare_identity_dataset():
+    """Use only the identity answer explicitly supplied by the owner."""
+    text=IDENTITY_DATASET.read_text(encoding='utf8')
+    return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
 
 def prepare_dolly_dataset(max_chars=512):
     """Keep short general-purpose instruction/response pairs from Dolly 15K."""
@@ -334,6 +374,115 @@ def prepare_oasst_dataset(max_chars=512):
     text=clean_text('\n\n'.join(chunks)); temporary=OASST_TEXT.with_suffix('.txt.tmp')
     temporary.write_text(text,encoding='utf8'); temporary.replace(OASST_TEXT)
     return text,len(chunks)
+
+def prepare_dolly_long_dataset(max_chars=4096,min_chars=768,min_answer_chars=512):
+    """Keep longer human-written Dolly answers as a separate training source."""
+    if DOLLY_RAW_LONG_TEXT.exists():
+        text=DOLLY_RAW_LONG_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    download_dataset_file(DOLLY_DATA_URL,DOLLY_RAW,'Dolly 15K general Q&A dataset',1_000_000)
+    chunks=[]; seen=set()
+    with DOLLY_RAW.open(encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            prompt=str(row.get('instruction','')).strip(); context=str(row.get('context','')).strip(); answer=str(row.get('response','')).strip()
+            if not prompt or len(answer)<min_answer_chars: continue
+            sample=f'Question: {prompt}' + (f' Context: {context}' if context else '') + f'\nAnswer: {answer}'
+            if not min_chars<len(sample)<=max_chars or sample in seen: continue
+            seen.add(sample); chunks.append(sample)
+    if not chunks: raise RuntimeError('No longer Dolly answers fit the requested length range.')
+    text=clean_text('\n\n'.join(chunks)); temporary=DOLLY_RAW_LONG_TEXT.with_suffix('.txt.tmp')
+    temporary.write_text(text,encoding='utf8'); temporary.replace(DOLLY_RAW_LONG_TEXT)
+    return text,len(chunks)
+
+def prepare_oasst_long_dataset(max_chars=4096,min_chars=768,min_answer_chars=512):
+    """Keep longer English OASST1 answers as a separate training source."""
+    if OASST_RAW_LONG_TEXT.exists():
+        text=OASST_RAW_LONG_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+    download_dataset_file(OASST_DATA_URL,OASST_RAW,'OpenAssistant OASST1 conversations',1_000_000)
+    messages={}
+    with gzip.open(OASST_RAW,'rt',encoding='utf8') as source:
+        for line in source:
+            try: row=json.loads(line)
+            except (ValueError,TypeError): continue
+            if row.get('lang')!='en' or row.get('deleted',False): continue
+            message_id=str(row.get('message_id','')); role=str(row.get('role','')).lower()
+            body=str(row.get('text','')).strip()
+            if message_id and body and len(body)<=max_chars and role in ('prompter','assistant'):
+                messages[message_id]=(role,str(row.get('parent_id','')),body)
+    chunks=[]; seen=set()
+    for role,parent_id,answer in messages.values():
+        if role!='assistant' or len(answer)<min_answer_chars or parent_id not in messages: continue
+        parent_role,_,prompt=messages[parent_id]
+        if parent_role!='prompter': continue
+        sample=f'Question: {prompt}\nAnswer: {answer}'
+        if min_chars<len(sample)<=max_chars and sample not in seen:
+            seen.add(sample); chunks.append(sample)
+    if not chunks: raise RuntimeError('No longer English OASST1 answers fit the requested length range.')
+    text=clean_text('\n\n'.join(chunks)); temporary=OASST_RAW_LONG_TEXT.with_suffix('.txt.tmp')
+    temporary.write_text(text,encoding='utf8'); temporary.replace(OASST_RAW_LONG_TEXT)
+    return text,len(chunks)
+
+def prepare_wikitext103_dataset(sample_rate=0.015,min_chars=5_000_000):
+    """Download WikiText-103, then keep a deterministic 1.5% sample to bound RAM use."""
+    if WIKITEXT103_TEXT.exists():
+        text=WIKITEXT103_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.strip())
+    for url,path,index in zip(WIKITEXT103_URLS,WIKITEXT103_FILES,(0,1)):
+        download_dataset_file(url,path,f'WikiText-103 article shard {index+1}/2 (about 157 MB)',100_000_000)
+    try:
+        import pyarrow.parquet as parquet
+    except ImportError as e:
+        raise RuntimeError('Install the corpus reader first: pip install -r requirements.txt') from e
+    rng=random.Random(103); chunks=[]; characters=0
+    for path in WIKITEXT103_FILES:
+        parquet_file=parquet.ParquetFile(path)
+        for batch in parquet_file.iter_batches(batch_size=8192,columns=['text']):
+            for value in batch.column(0).to_pylist():
+                if value and rng.random()<sample_rate:
+                    sample=clean_text(value.strip())
+                    if sample:
+                        chunks.append(sample); characters+=len(sample)+2
+    if characters<min_chars:
+        raise RuntimeError(f'The sampled WikiText-103 corpus was unexpectedly small ({characters:,} characters).')
+    text='\n\n'.join(chunks); temporary=WIKITEXT103_TEXT.with_suffix('.txt.tmp')
+    temporary.write_text(text,encoding='utf8'); temporary.replace(WIKITEXT103_TEXT)
+    return text,len(chunks)
+
+def prepare_pg19_dataset(min_book_chars=100_000):
+    """Download a small, pinned subset of PG-19 complete books through the HF row API."""
+    if PG19_TEXT.exists():
+        text=PG19_TEXT.read_text(encoding='utf8')
+        return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('BOOK: '))
+    DATA.mkdir(exist_ok=True); books=[]; seen=set()
+    for offset in PG19_ROWS:
+        url=('https://datasets-server.huggingface.co/rows?dataset=fla-hub%2Fpg19&config=default'
+             f'&split=train&offset={offset}&length=1&revision={PG19_REVISION}')
+        request=urllib.request.Request(url,headers={'User-Agent':'Asteria/1.0 (open educational model training)'})
+        with urllib.request.urlopen(request,timeout=180) as response:
+            payload=json.loads(response.read().decode('utf8'))
+        rows=payload.get('rows',[])
+        if len(rows)!=1 or not isinstance(rows[0].get('row'),dict):
+            raise RuntimeError(f'PG-19 did not return the expected book at row {offset}.')
+        row=rows[0]['row']; title=str(row.get('short_book_title','')).strip()
+        year=int(row.get('publication_date',0) or 0); body=str(row.get('text','')).strip()
+        if not title or not (0<year<1919) or len(body)<min_book_chars: continue
+        start=re.search(r'\*\*\*\s*START OF[^\n]*\*\*\*\s*',body,re.IGNORECASE)
+        end=re.search(r'\*\*\*\s*END OF[^\n]*\*\*\*',body,re.IGNORECASE)
+        if start: body=body[start.end():]
+        if end: body=body[:end.start()]
+        body=clean_text(body).strip()
+        key=(title.casefold(),year)
+        if len(body)<min_book_chars or key in seen: continue
+        seen.add(key); books.append(f'BOOK: {title} ({year})\n{body}')
+        print(f'Fetched PG-19 book {len(books)}/{len(PG19_ROWS)} · {title} · {len(body):,} characters.',flush=True)
+    if len(books)<4:
+        raise RuntimeError(f'PG-19 returned only {len(books)} usable long books; expected at least 4.')
+    text='\n\n'.join(books)
+    temporary=PG19_TEXT.with_suffix('.txt.tmp'); temporary.write_text(text,encoding='utf8'); temporary.replace(PG19_TEXT)
+    return text,len(books)
 
 def prepare_multilanguage_dataset():
     """Download and format the MIT Paragon multi-language coding set."""
@@ -411,7 +560,9 @@ def prepare_instruction_dataset(max_chars=512):
 
 def split_general_sections(text):
     """Return separate text sources so small sources are not drowned out by WikiText."""
-    found=sorted((text.find(marker),marker) for marker in (DOLLY_MARKER,OASST_MARKER) if text.find(marker)>=0)
+    source_markers=(IDENTITY_MARKER,DOLLY_MARKER,OASST_MARKER,DOLLY_LONG_MARKER,OASST_LONG_MARKER,
+                    WIKITEXT103_MARKER,PG19_MARKER,QWEN_TEACHER_MARKER)
+    found=sorted((text.find(marker),marker) for marker in source_markers if text.find(marker)>=0)
     if not found: return [text]
     sections=[]; start=0
     for position,marker in found:
@@ -445,6 +596,7 @@ def train(steps=4000, callback=None, model_config=None):
     general_text=add_answer_end_markers(general_text); coding_text=add_answer_end_markers(coding_text)
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
+    report(f'General-text mix includes {len(general_ids)} separately sampled sources.')
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
     coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
     multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
@@ -509,16 +661,20 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
     coding_ids=torch.tensor([stoi[c] for c in base_code_text],dtype=torch.long)
     multilang_ids=torch.tensor([stoi[c] for c in multilang_text],dtype=torch.long)
-    if min(map(len,general_ids))<1000 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
-    general_splits=[max(1,int(len(source)*.95)) for source in general_ids]
+    if min(map(len,general_ids))<256 or max(len(coding_ids),len(multilang_ids))<512: raise RuntimeError('The training collection is too short for a train/validation split.')
+    # Tiny owner-provided sources (such as Asteria's identity facts) still train,
+    # but are excluded from validation so they do not shrink the model context.
+    general_splits=[max(1,int(len(source)*.95)) if len(source)>=3000 else len(source) for source in general_ids]
     code_split=max(1,int(len(coding_ids)*.9)) if len(coding_ids) else 0
     multi_split=max(1,int(len(multilang_ids)*.9)) if len(multilang_ids) else 0
     train_ids=[source[:split] for source,split in zip(general_ids,general_splits)]
-    valid_ids=[source[split:] for source,split in zip(general_ids,general_splits)]
+    valid_ids=[source[split:] for source,split in zip(general_ids,general_splits) if len(source)>split]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
     train_multi,valid_multi=multilang_ids[:multi_split],multilang_ids[multi_split:]
     code_sources=[len(tokens) for tokens in (train_code,train_multi) if len(tokens)>0]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,train_ids))//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
+    validation_general=[len(source) for source in train_ids if len(source)>=3000]
+    if not valid_ids or not validation_general: raise RuntimeError('The training collection needs a larger text source for validation.')
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(validation_general)//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text across {len(train_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
@@ -529,6 +685,23 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
             model.load_state_dict(saved['state']); step=int(saved.get('step',saved.get('steps',0)))
             if saved.get('optimizer'): opt.load_state_dict(saved['optimizer'])
             report(f'Resuming from step {step:,} · {device.upper()}')
+        elif (model_config==FACULAE_CONFIG and saved.get('model_config')==FACULAE_PREVIOUS_CONFIG
+              and saved.get('vocab')==vocab and saved.get('block_size')==block_size):
+            old_step=int(saved.get('step',saved.get('steps',0)))
+            archive=DATA/f'asteria-1-1-faculae-before-2m-step-{old_step}.pt'
+            if archive.exists(): archive=DATA/f'asteria-1-1-faculae-before-2m-step-{old_step}-{datetime.now().strftime("%Y%m%d-%H%M%S")}.pt'
+            shutil.copy2(checkpoint_path,archive)
+            current_state=model.state_dict()
+            compatible={key:value for key,value in saved['state'].items()
+                        if key in current_state and current_state[key].shape==value.shape}
+            model.load_state_dict(compatible,strict=False)
+            with torch.no_grad():
+                for index in range(FACULAE_PREVIOUS_CONFIG['n_layer'],FACULAE_CONFIG['n_layer']):
+                    block=model.blocks[index]
+                    block.attn.out_proj.weight.zero_(); block.attn.out_proj.bias.zero_()
+                    block.ff[2].weight.zero_(); block.ff[2].bias.zero_()
+            step=old_step
+            report(f'Expanded Faculae to about 2.04M parameters at step {step:,}; copied the four trained layers, added four identity-start layers, and archived the old checkpoint at {archive.name}. The optimizer starts fresh.')
         else:
             old_step=int(saved.get('step',saved.get('steps',0)))
             archive=archive_checkpoint(checkpoint_path,old_step)
