@@ -1,5 +1,5 @@
 const messagesEl=document.querySelector('#messages'),form=document.querySelector('#form'),input=document.querySelector('#input'),send=document.querySelector('#send'),statusEl=document.querySelector('#status'),modelSelect=document.querySelector('#modelSelect');
-const settingsButton=document.querySelector('#settings'),settingsOverlay=document.querySelector('#settingsOverlay'),closeSettings=document.querySelector('#closeSettings'),themeSelect=document.querySelector('#themeSelect');
+const settingsButton=document.querySelector('#settings'),settingsOverlay=document.querySelector('#settingsOverlay'),closeSettings=document.querySelector('#closeSettings'),themeSelect=document.querySelector('#themeSelect'),explainToggle=document.querySelector('#explainToggle');
 const onPages=location.hostname.endsWith('.github.io');
 let history=[],busy=false,useWeb=false;
 modelSelect.value=localStorage.getItem('asteriaModel')||'asteria-1-pleiades';
@@ -7,6 +7,8 @@ modelSelect.addEventListener('change',()=>localStorage.setItem('asteriaModel',mo
 if(!onPages)document.querySelector('#connect').hidden=true;
 function applyTheme(theme){const selected=theme==='dark'?'dark':'light';document.documentElement.dataset.theme=selected;themeSelect.value=selected;localStorage.setItem('asteriaTheme',selected);document.querySelector('meta[name="theme-color"]').content=selected==='dark'?'#17131c':'#7952a6'}
 applyTheme(localStorage.getItem('asteriaTheme'));
+explainToggle.checked=localStorage.getItem('asteriaBriefExplanation')!=='false';
+explainToggle.addEventListener('change',()=>localStorage.setItem('asteriaBriefExplanation',String(explainToggle.checked)));
 settingsButton.onclick=()=>{settingsOverlay.hidden=false;themeSelect.focus()};
 function hideSettings(){settingsOverlay.hidden=true;settingsButton.focus()}
 closeSettings.onclick=hideSettings;
@@ -42,7 +44,7 @@ async function submit(text){
     const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');let context=learned.map(a=>`${a.title}: ${a.text}`).join('\n').slice(0,1200);
     if(useWeb||content.toLowerCase().startsWith('/web ')){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context+=`\n${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
     history.push({role:'user',content});
-    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context,model:modelSelect.value})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
+    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context,model:modelSelect.value,explain:explainToggle.checked})});const data=await response.json();wait.remove();if(!response.ok)throw Error(data.error||'Something went wrong');addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
   }catch(e){wait.remove();addMessage('assistant',e.message,'error')}
   finally{busy=false;send.disabled=false;input.focus();check()}
 }

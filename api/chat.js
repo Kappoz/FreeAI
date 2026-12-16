@@ -28,21 +28,22 @@ module.exports = async function handler(req, res) {
     const latestUser=[...messages].reverse().find(message=>message&&message.role==='user');
     if (!latestUser) throw new Error('Write a message first.');
     const question=String(latestUser.content||'').trim();
+    const explanationInstruction=payload.explain===true?' Explain briefly.':'';
     const context=String(payload.context||'').replace(/\s+/g,' ').trim();
     const questionPrefix='Question: ', contextPrefix='\nContext: ', answerSuffix='\nAnswer:';
     let prompt;
     if (context) {
       const contextBudget=Math.min(context.length,Math.min(40,Math.floor(m.block/3)));
-      const questionBudget=Math.max(1,m.block-questionPrefix.length-contextPrefix.length-answerSuffix.length-contextBudget);
-      prompt=questionPrefix+question.slice(0,questionBudget)+contextPrefix+context.slice(0,contextBudget)+answerSuffix;
+      const questionBudget=Math.max(1,m.block-questionPrefix.length-contextPrefix.length-answerSuffix.length-contextBudget-explanationInstruction.length);
+      prompt=questionPrefix+question.slice(0,questionBudget)+explanationInstruction+contextPrefix+context.slice(0,contextBudget)+answerSuffix;
     } else {
-      const questionBudget=Math.min(question.length,88);
+      const questionBudget=Math.min(question.length,88-explanationInstruction.length);
       const prior=messages.slice(0,-1).filter(message=>message&&['user','assistant'].includes(message.role))
         .slice(-4).map(message=>(message.role==='user'?'Question: ':'Answer: ')+String(message.content||''))
         .join('\n');
       const historyBudget=Math.max(0,m.block-questionPrefix.length-answerSuffix.length-questionBudget-1);
       const history=historyBudget?prior.slice(-historyBudget):'';
-      prompt=(history?history+'\n':'')+questionPrefix+question.slice(0,questionBudget)+answerSuffix;
+      prompt=(history?history+'\n':'')+questionPrefix+question.slice(0,questionBudget)+explanationInstruction+answerSuffix;
     }
     const codingRequest=isCodingRequest(question);
     if(codingRequest) prompt=codingPrompt(question,retrieveCodeExample(question),m.block);

@@ -4,7 +4,9 @@ Asteria is an experiment in building a tiny GPT-style language model from random
 
 This is not a ChatGPT or Claude replacement. The current model is still small and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
 
-**Asteria 1-Pleiades** remains the 128-wide, 4-layer model (about 823,000 unique trainable parameters). **Asteria 1.1-Faculae** is a 144-wide, 8-layer model with about 2.04 million parameters. It keeps its model name and checkpoint; the four existing layers are copied into the expanded network, four near-identity layers are added, and the saved step count is preserved. Pleiades is unchanged.
+**Asteria 1-Pleiades** remains the 128-wide, 4-layer model (about 823,000 unique trainable parameters). **Asteria 1.1-Faculae** is a 144-wide, 32-layer model with about 8.06 million parameters. It keeps its model name and checkpoint; existing trained layers are copied into the expanded network, near-identity layers are added, and the saved step count is preserved. Pleiades is unchanged. The deeper Faculae model does more work per answer, so it will be slower than the 2M version.
+
+The website settings include an optional brief-explanation request. It asks the model for a short user-facing explanation; it does not display private chain-of-thought. The quality of explanations depends on what Asteria has learned.
 
 ## What runs where
 
@@ -34,7 +36,7 @@ When continuous pretraining is paused, double-click **Fine-tune Asteria 1.bat** 
 
 Double-click **Train Forever and Publish.bat** to resume Pleiades continuously. It keeps using its existing checkpoint and saves every 1,000 steps. Every 20,000 steps it publishes Pleiades weights to `api/model.bin` and its benchmark to [`site/benchmark.json`](site/benchmark.json).
 
-Double-click **Train Asteria 1.1-Faculae.bat** to continue Faculae. Before its next run, stop the open Faculae training window with **Ctrl+C** and wait for it to close, so it saves cleanly. Then reopen the batch file once. It archives the old checkpoint and expands Faculae in place while preserving its trained layers and step count; the optimizer state starts fresh for the larger network. Pleiades and its checkpoint stay untouched. Faculae publishes to `api/models/asteria-1-1-faculae.bin` and `site/benchmark-faculae.json` every 20,000 steps. Training windows share your GPU, so running more at once may slow each one down.
+Double-click **Train Asteria 1.1-Faculae.bat** to continue Faculae. Before its next run, stop the open Faculae training window with **Ctrl+C** and wait for it to close, so it saves cleanly. Then reopen the batch file once. It archives the old checkpoint and expands Faculae in place while preserving its trained layers and step count; the optimizer state starts fresh for the larger network. Pleiades and its checkpoint stay untouched. Faculae publishes to `api/models/asteria-1-1-faculae.bin` and `site/benchmark-faculae.json` every 20,000 steps. Its exported weights are about 32 MB, below GitHub's 100 MiB single-file limit. Training windows share your GPU, so running more at once may slow each one down.
 
 After a code update to training, press **Ctrl+C** in each open training window and restart its batch file. Each process resumes its own saved checkpoint, while loading the updated training examples.
 

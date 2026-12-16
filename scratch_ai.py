@@ -51,8 +51,9 @@ PG19_ROWS=(100,500,5000,7000,9000,11000,13000)
 QWEN_TEACHER_TEXT=DATA/'qwen3-teacher-approved.txt'
 CODE_EXAMPLES_FILE=ROOT/'api'/'coding-examples.tsv'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
-FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':8}
-FACULAE_PREVIOUS_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
+FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':32}
+FACULAE_PREVIOUS_CONFIGS=({'n_embd':144,'n_head':4,'n_layer':4},
+                          {'n_embd':144,'n_head':4,'n_layer':8})
 FACULAE_CHECKPOINT=DATA/'asteria-1-1-faculae.pt'
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MAX_GENERATION_CHARS=2048
@@ -121,8 +122,8 @@ def model_class(n_embd=128,n_head=4,n_layer=4):
 
 def model_name(config):
     if config==MODEL_CONFIG: return 'Asteria 1-Pleiades'
-    if config==FACULAE_CONFIG: return 'Asteria 1.1-Faculae (~2.04M parameters)'
-    if config==FACULAE_PREVIOUS_CONFIG: return 'Asteria 1.1-Faculae (pre-upgrade ~1.04M parameters)'
+    if config==FACULAE_CONFIG: return 'Asteria 1.1-Faculae (~8.06M parameters)'
+    if config in FACULAE_PREVIOUS_CONFIGS: return 'Asteria 1.1-Faculae (pre-upgrade checkpoint)'
     if config==LEGACY_MODEL_CONFIG: return 'Asteria 0'
     return 'Asteria scratch GPT'
 
@@ -685,23 +686,24 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
             model.load_state_dict(saved['state']); step=int(saved.get('step',saved.get('steps',0)))
             if saved.get('optimizer'): opt.load_state_dict(saved['optimizer'])
             report(f'Resuming from step {step:,} · {device.upper()}')
-        elif (model_config==FACULAE_CONFIG and saved.get('model_config')==FACULAE_PREVIOUS_CONFIG
+        elif (model_config==FACULAE_CONFIG and saved.get('model_config') in FACULAE_PREVIOUS_CONFIGS
               and saved.get('vocab')==vocab and saved.get('block_size')==block_size):
             old_step=int(saved.get('step',saved.get('steps',0)))
-            archive=DATA/f'asteria-1-1-faculae-before-2m-step-{old_step}.pt'
-            if archive.exists(): archive=DATA/f'asteria-1-1-faculae-before-2m-step-{old_step}-{datetime.now().strftime("%Y%m%d-%H%M%S")}.pt'
+            old_config=saved['model_config']; old_layers=old_config['n_layer']
+            archive=DATA/f'asteria-1-1-faculae-before-8m-step-{old_step}.pt'
+            if archive.exists(): archive=DATA/f'asteria-1-1-faculae-before-8m-step-{old_step}-{datetime.now().strftime("%Y%m%d-%H%M%S")}.pt'
             shutil.copy2(checkpoint_path,archive)
             current_state=model.state_dict()
             compatible={key:value for key,value in saved['state'].items()
                         if key in current_state and current_state[key].shape==value.shape}
             model.load_state_dict(compatible,strict=False)
             with torch.no_grad():
-                for index in range(FACULAE_PREVIOUS_CONFIG['n_layer'],FACULAE_CONFIG['n_layer']):
+                for index in range(old_layers,FACULAE_CONFIG['n_layer']):
                     block=model.blocks[index]
                     block.attn.out_proj.weight.zero_(); block.attn.out_proj.bias.zero_()
                     block.ff[2].weight.zero_(); block.ff[2].bias.zero_()
             step=old_step
-            report(f'Expanded Faculae to about 2.04M parameters at step {step:,}; copied the four trained layers, added four identity-start layers, and archived the old checkpoint at {archive.name}. The optimizer starts fresh.')
+            report(f'Expanded Faculae to about 8.06M parameters at step {step:,}; preserved its {old_layers} trained layers, added identity-start layers, and archived the previous checkpoint at {archive.name}. The optimizer starts fresh.')
         else:
             old_step=int(saved.get('step',saved.get('steps',0)))
             archive=archive_checkpoint(checkpoint_path,old_step)
