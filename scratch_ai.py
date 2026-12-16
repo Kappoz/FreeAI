@@ -2,7 +2,7 @@
 from __future__ import annotations
 import gzip, io, json, math, random, re, shutil, string, struct, subprocess, urllib.request
 from datetime import datetime, timezone
-import os
+import os, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
@@ -32,8 +32,11 @@ OASST_RAW=DATA/'oasst1-ready.messages.jsonl.gz'
 OASST_TEXT=DATA/'oasst1-filtered.txt'
 CODE_EXAMPLES_FILE=ROOT/'api'/'coding-examples.tsv'
 MODEL_CONFIG={'n_embd':128,'n_head':4,'n_layer':4}
+FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
+FACULAE_CHECKPOINT=DATA/'asteria-1-1-faculae.pt'
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
+                {'id':'asteria-1-1-faculae','name':'Asteria 1.1-Faculae'},
                 {'id':'asteria-1-instruct','name':'Asteria 1-Pleiades Instruct'}]
 LEGACY_MODEL_FILE=ROOT/'api'/'models'/'asteria-0.bin'
 SEED_TEXT=("""Asteria is a small language model built and trained by its owner. It learns patterns from the text in its training collection. It does not know facts unless they appear in its training text. A small model can make mistakes, repeat phrases, or produce incomplete sentences. Ask clear questions and check important information.
@@ -96,6 +99,7 @@ def model_class(n_embd=128,n_head=4,n_layer=4):
 
 def model_name(config):
     if config==MODEL_CONFIG: return 'Asteria 1-Pleiades'
+    if config==FACULAE_CONFIG: return 'Asteria 1.1-Faculae (~1.04M parameters)'
     if config==LEGACY_MODEL_CONFIG: return 'Asteria 0'
     return 'Asteria scratch GPT'
 
@@ -104,13 +108,23 @@ def current_model_name():
     saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
     return model_name(saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2}))
 
+def archive_checkpoint(path, step):
+    archive=DATA/f'asteria-previous-checkpoint-{int(step)}.pt'
+    if archive.exists():
+        archive=DATA/f'asteria-previous-checkpoint-{int(step)}-{datetime.now().strftime("%Y%m%d-%H%M%S")}.pt'
+    shutil.copy2(path,archive)
+    return archive
+
 def available_models():
     return [model for model in MODEL_VERSIONS
-            if model['id']!='asteria-1-instruct' or INSTRUCT_CHECKPOINT.exists() or (ROOT/'api'/'models'/'asteria-1-instruct.bin').exists()]
+            if (model['id']!='asteria-1-instruct' or INSTRUCT_CHECKPOINT.exists() or (ROOT/'api'/'models'/'asteria-1-instruct.bin').exists())
+            and (model['id']!='asteria-1-1-faculae' or FACULAE_CHECKPOINT.exists() or (ROOT/'api'/'models'/'asteria-1-1-faculae.bin').exists())]
 
 def model_checkpoint(model_id='asteria-1-pleiades'):
     if model_id=='asteria-1-pleiades':
         output=CHECKPOINT; source=ROOT/'api'/'model.bin'
+    elif model_id=='asteria-1-1-faculae':
+        output=FACULAE_CHECKPOINT; source=ROOT/'api'/'models'/'asteria-1-1-faculae.bin'
     elif model_id=='asteria-1-instruct':
         output=INSTRUCT_CHECKPOINT; source=ROOT/'api'/'models'/'asteria-1-instruct.bin'
     elif model_id=='asteria-0':
@@ -448,15 +462,27 @@ def train(steps=4000, callback=None, model_config=None):
     for step in range(steps):
         x,y=batch(); logits=model(x); loss=F.cross_entropy(logits.reshape(-1,len(vocab)),y.reshape(-1)); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0); opt.step()
         if step%200==0 or step==steps-1: report(f'Training {step+1}/{steps} · loss {loss.item():.3f} · {device.upper()}')
+    if CHECKPOINT.exists():
+        old=torch.load(CHECKPOINT,map_location='cpu',weights_only=False)
+        if old.get('model_config',LEGACY_MODEL_CONFIG)!=model_config:
+            archive=archive_checkpoint(CHECKPOINT,old.get('step',old.get('steps',0)))
+            report(f'Archived the previous checkpoint at {archive}.')
     payload={'state':model.cpu().state_dict(),'vocab':vocab,'block_size':block_size,'trained_chars':len(text),'steps':steps,'model_config':model_config}
     torch.save(payload,CHECKPOINT)
     report(f'Training complete · saved {CHECKPOINT.name} ({len(text):,} characters of training text)')
 
-def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
+def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, checkpoint_path=None,
+                  model_config=None, weights_path=None, public_benchmark_path=None):
     """Resume training forever; checkpoint locally and periodically publish weights + validation metrics."""
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
     report=callback or (lambda message: print(message,flush=True))
+    checkpoint_path=Path(checkpoint_path) if checkpoint_path else CHECKPOINT
+    model_config=(model_config or MODEL_CONFIG).copy()
+    weights_path=Path(weights_path) if weights_path else ROOT/'api'/'model.bin'
+    public_benchmark_path=Path(public_benchmark_path) if public_benchmark_path else ROOT/'site'/'benchmark.json'
+    if not weights_path.is_absolute(): weights_path=ROOT/weights_path
+    if not public_benchmark_path.is_absolute(): public_benchmark_path=ROOT/public_benchmark_path
     include_coding_dataset()
     text=clean_text(CORPUS.read_text(encoding='utf8'))
     dataset_markers=[marker for marker in (LEGACY_CODING_MARKER,CODING_MARKER) if marker in text]
@@ -476,20 +502,22 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     valid_ids=[source[split:] for source,split in zip(general_ids,general_splits)]
     train_code,valid_code=coding_ids[:code_split],coding_ids[code_split:]
     train_multi,valid_multi=multilang_ids[:multi_split],multilang_ids[multi_split:]
-    model_config=MODEL_CONFIG.copy()
     code_sources=[len(tokens) for tokens in (train_code,train_multi) if len(tokens)>0]
     device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,train_ids))//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
     report(f'Training mix: about 7/8 general text across {len(train_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
     step=0
-    if CHECKPOINT.exists():
-        saved=torch.load(CHECKPOINT,map_location=device,weights_only=False)
+    if checkpoint_path.exists():
+        saved=torch.load(checkpoint_path,map_location=device,weights_only=False)
         if saved.get('vocab')==vocab and saved.get('block_size')==block_size and saved.get('model_config',{'n_embd':64,'n_head':4,'n_layer':2})==model_config:
             model.load_state_dict(saved['state']); step=int(saved.get('step',saved.get('steps',0)))
             if saved.get('optimizer'): opt.load_state_dict(saved['optimizer'])
             report(f'Resuming from step {step:,} · {device.upper()}')
-        else: report('The saved checkpoint uses a different model size or dataset; starting this larger model from step 0.')
+        else:
+            old_step=int(saved.get('step',saved.get('steps',0)))
+            archive=archive_checkpoint(checkpoint_path,old_step)
+            report(f'Archived the previous checkpoint at {archive}. Starting the new {model_name(model_config)} from fresh weights at step 0; the training text is kept.')
     else: report(f'Starting continuous training · {device.upper()}')
 
     def batch(sources,code_source,multi_source):
@@ -520,35 +548,59 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None):
     def save_checkpoint(last_loss):
         payload={'state':model.cpu().state_dict(),'optimizer':opt.state_dict(),'vocab':vocab,'block_size':block_size,
                  'trained_chars':len(text),'steps':step,'step':step,'training_loss':float(last_loss),'model_config':model_config}
-        temporary=CHECKPOINT.with_suffix('.pt.tmp'); torch.save(payload,temporary); temporary.replace(CHECKPOINT); model.to(device)
+        temporary=checkpoint_path.with_suffix('.pt.tmp'); torch.save(payload,temporary); temporary.replace(checkpoint_path); model.to(device)
         val=validation_loss()
         report_row={'step':step,'saved_at':datetime.now(timezone.utc).isoformat(),'training_loss':float(last_loss),
                     'validation_loss':val,'validation_metric':'character-level cross-entropy (nats/character)',
                     'training_characters':len(text),'device':device.upper(),'model':model_name(model_config)}
-        latest=DATA/'benchmark-latest.json'; latest.write_text(json.dumps(report_row,indent=2)+'\n',encoding='utf8')
+        latest=DATA/('benchmark-latest.json' if checkpoint_path==CHECKPOINT else f'{checkpoint_path.stem}-benchmark-latest.json')
+        latest.write_text(json.dumps(report_row,indent=2)+'\n',encoding='utf8')
         report(f'Checkpoint · step {step:,} · train loss {last_loss:.3f} · validation loss {val:.3f}')
         return report_row
 
     def publish(row):
-        export_vps()
-        public_file=ROOT/'site'/'benchmark.json'; history=[]
+        export_vps(path=weights_path,checkpoint=checkpoint_path)
+        public_file=public_benchmark_path; history=[]
+        public_file.parent.mkdir(parents=True,exist_ok=True)
         if public_file.exists():
             try: history=json.loads(public_file.read_text(encoding='utf8')).get('history',[])
             except (ValueError,OSError): history=[]
         history=(history+[row])[-100:]
         public_file.write_text(json.dumps({'model':model_name(model_config),'note':'Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.','latest':row,'history':history},indent=2)+'\n',encoding='utf8')
+        lock_path=ROOT/'.asteria-training-publish.lock'; lock_fd=None; deadline=time.time()+600
+        while lock_fd is None:
+            try:
+                lock_fd=os.open(lock_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
+                os.write(lock_fd,str(os.getpid()).encode('ascii'))
+            except FileExistsError:
+                try:
+                    owner=int(lock_path.read_text(encoding='ascii').strip())
+                    os.kill(owner,0)
+                except (ValueError,OSError):
+                    lock_path.unlink(missing_ok=True)
+                    continue
+                if time.time()>=deadline:
+                    report('Publish is waiting on another training run; this checkpoint remains saved locally.')
+                    return
+                time.sleep(1)
         try:
-            subprocess.run(['git','add','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
-            status=subprocess.run(['git','diff','--cached','--quiet'],cwd=ROOT,capture_output=True)
+            relative_weights=weights_path.relative_to(ROOT).as_posix()
+            relative_benchmark=public_file.relative_to(ROOT).as_posix()
+            artifacts=[relative_weights,relative_benchmark]
+            subprocess.run(['git','add',*artifacts],cwd=ROOT,check=True,capture_output=True,text=True)
+            status=subprocess.run(['git','diff','--cached','--quiet','--',*artifacts],cwd=ROOT,capture_output=True)
             if status.returncode==0:
                 report('No public changes to deploy.')
                 return
-            subprocess.run(['git','commit','--only','-m',f"training: publish step {step}",'--','api/model.bin','site/benchmark.json'],cwd=ROOT,check=True,capture_output=True,text=True)
+            subprocess.run(['git','commit','--only','-m',f"training: publish {model_name(model_config)} step {step}",'--',*artifacts],cwd=ROOT,check=True,capture_output=True,text=True)
             subprocess.run(['git','push','origin','main'],cwd=ROOT,check=True,capture_output=True,text=True)
-            report(f'Published step {step:,} and benchmark to GitHub; Vercel will deploy it, then training continues.')
+            report(f'Published {model_name(model_config)} step {step:,} and its benchmark; Vercel will deploy it, then training continues.')
         except (OSError,subprocess.CalledProcessError) as e:
             detail=getattr(e,'stderr','') or str(e)
             report(f'Publish failed; training continues. Check GitHub sign-in/network: {detail[-500:]}')
+        finally:
+            if lock_fd is not None:
+                os.close(lock_fd); lock_path.unlink(missing_ok=True)
 
     model.train(); last_loss=float('nan'); last_row=None
     report(f'Continuous training active · checkpoint each {checkpoint_every:,} steps · publish each {publish_every:,} steps · Ctrl+C saves and publishes before stopping.')

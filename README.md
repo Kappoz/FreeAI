@@ -4,7 +4,7 @@ Asteria is an experiment in building a tiny GPT-style language model from random
 
 This is not a ChatGPT or Claude replacement. The current model is still small and its replies can be incoherent or wrong. Training from scratch with this small corpus is for learning how language models work.
 
-The current Vercel-compatible model, **Asteria 1-Pleiades**, is 128 wide with 4 transformer layers (about 7 times the parameters of the earlier 64-wide, 2-layer model). Its exported weights remain a few megabytes and fit the current JavaScript inference format. Vercel replies will use more CPU and may be slower. A 1,000-times-larger model would not be practical with this deployment and inference setup.
+**Asteria 1-Pleiades** remains the 128-wide, 4-layer model (about 823,000 unique trainable parameters). **Asteria 1.1-Faculae** is a separate 144-wide, 4-layer model with about 1.04 million unique trainable parameters. Both fit the existing JavaScript weight format; the larger model may be slower on Vercel's CPU.
 
 ## What runs where
 
@@ -28,7 +28,11 @@ When continuous pretraining is paused, double-click **Fine-tune Asteria 1.bat** 
 
 ### Continuous training and publishing
 
-After the first training run, double-click **Train Forever and Publish.bat** to resume training without an automatic step limit. On startup, it adds any missing general and coding datasets to the existing local corpus. If training was already running when these sources were added, stop and restart it to load them; the existing checkpoint can resume because the model architecture is unchanged. It saves a local checkpoint and character-level validation-loss report every 1,000 steps. Every 20,000 steps it exports `api/model.bin`, updates [`site/benchmark.json`](site/benchmark.json), commits those two files, and pushes to `main`; the connected Vercel project then deploys the newest weights. Training continues while Vercel builds. Press **Ctrl+C** in the training window to save and publish once before stopping. Keep the PC on; this uses GPU power continuously, and endless training can overfit rather than steadily improve chat quality.
+Double-click **Train Forever and Publish.bat** to resume Pleiades continuously. It keeps using its existing checkpoint and saves every 1,000 steps. Every 20,000 steps it publishes Pleiades weights to `api/model.bin` and its benchmark to [`site/benchmark.json`](site/benchmark.json).
+
+Double-click **Train Asteria 1.1-Faculae.bat** to train Faculae at the same time. It starts from fresh weights at step 0, uses a separate checkpoint at `data/asteria-1.1-faculae.pt`, and leaves Pleiades' checkpoint untouched. It publishes separate weights to `api/models/asteria-1-1-faculae.bin` and its benchmark to `site/benchmark-faculae.json` every 20,000 steps. After the first publish deploys, Faculae appears beside Pleiades in the website model menu. Both training processes share your GPU, so each may run slower. Press **Ctrl+C** in either window to save and publish that model before stopping it. Keep the PC on; endless training can overfit rather than steadily improve chat quality.
+
+Asteria still predicts one character at a time. Predicting ten characters in one step would require a different training objective and could make each character less coherent because later characters would not condition on earlier characters in that group. The current training objective stays unchanged.
 
 ## Deploy to Vercel
 
@@ -40,7 +44,7 @@ Vercel Hobby is free but has monthly usage limits. Its current plan includes 4 a
 
 ## Use the web page
 
-Use the model menu in the top bar to switch between **Asteria 0** (the archived 64-wide model) and **Asteria 1-Pleiades** (the current 128-wide model). The selection is saved in that browser. Future releases can be added to the same menu when their weights are published.
+Use the model menu in the top bar to switch between **Asteria 0**, **Asteria 1-Pleiades**, and **Asteria 1.1-Faculae** after Faculae's first weight publish. The selection is saved in that browser. Pleiades remains available while Faculae trains and afterward.
 
 The **Use web lookup** button asks Wikipedia for an excerpt and sends it with the question as temporary context. `/web question` does the same for one question. `/learn topic` saves one Wikipedia summary in that browser's local storage; future chats in that browser can include those saved summaries as context. That browser memory is not model training and does not sync to other devices. To change model weights, add suitable text to the local training corpus and train again on your PC.
 

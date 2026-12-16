@@ -4,3 +4,4 @@ __pycache__/
 data/
 *.pyc
 *.egg-info/
+.asteria-training-publish.lock

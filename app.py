@@ -185,7 +185,7 @@ def cli():
     def model_name():
         return next((m['name'] for m in scratch_ai.MODEL_VERSIONS if m['id']==model_id),model_id)
     def show_help():
-        print('  /model [0|1|2] Switch between available Asteria models')
+        print('  /model [number] Switch between available Asteria models')
         print('  /clear         Start a fresh conversation')
         print('  /web question  Look up a topic on Wikipedia, then ask about it')
         print('  /learn topic   Add a Wikipedia summary to local training data')
@@ -206,15 +206,16 @@ def cli():
             history.clear(); print('Conversation cleared.'); continue
         if command.startswith('/model'):
             choice=command.partition(' ')[2].strip()
+            models=scratch_ai.available_models()
             if not choice:
-                print('Current model: '+model_name()+' · choose /model 0 or /model 1')
-            elif choice in ('0','asteria-0'):
-                model_id='asteria-0'; print('Switched to '+model_name())
-            elif choice in ('1','asteria-1','asteria-1-pleiades','pleiades'):
-                model_id='asteria-1-pleiades'; print('Switched to '+model_name())
-            elif choice in ('2','asteria-1-instruct','instruct') and any(m['id']=='asteria-1-instruct' for m in scratch_ai.available_models()):
-                model_id='asteria-1-instruct'; print('Switched to '+model_name())
-            else: print('Use /model 0 or /model 1; use /model 2 after an instruction candidate is available.')
+                print('Available models: '+', '.join(f'{i}={m["name"]}' for i,m in enumerate(models)))
+                print('Current model: '+model_name())
+            else:
+                selected=next((m for m in models if m['id']==choice or m['name'].lower()==choice),None)
+                if choice.isdigit() and int(choice)<len(models): selected=models[int(choice)]
+                if selected:
+                    model_id=selected['id']; print('Switched to '+model_name())
+                else: print('Use /model with no number to list available models.')
             continue
         history.append({'role':'user','content':text})
         try:
@@ -230,7 +231,14 @@ if __name__=='__main__':
     elif cmd=='chat': cli()
     elif cmd=='train': scratch_ai.train()
     elif cmd=='train-forever': scratch_ai.train_forever()
+    elif cmd=='train-faculae':
+        scratch_ai.train_forever(
+            checkpoint_path=scratch_ai.FACULAE_CHECKPOINT,
+            model_config=scratch_ai.FACULAE_CONFIG,
+            weights_path=scratch_ai.ROOT/'api'/'models'/'asteria-1-1-faculae.bin',
+            public_benchmark_path=scratch_ai.ROOT/'site'/'benchmark-faculae.json',
+        )
     elif cmd=='export': print('Exported server weights to',scratch_ai.export_vps())
     elif cmd=='finetune': scratch_ai.fine_tune_instructions()
     elif cmd=='export-instruct': print('Exported instruction candidate to',scratch_ai.export_instruction_candidate())
-    else: print('Usage: python app.py [train|train-forever|finetune|export|export-instruct|web|chat]')
+    else: print('Usage: python app.py [train|train-forever|train-faculae|finetune|export|export-instruct|web|chat]')
