@@ -127,6 +127,20 @@ def model_name(config):
     if config==LEGACY_MODEL_CONFIG: return 'Asteria 0'
     return 'Asteria scratch GPT'
 
+def training_batch_size(torch, config, device):
+    """Use smaller batches for deeper models and when CUDA memory is occupied."""
+    layers=int(config.get('n_layer',4))
+    if device!='cuda': return 2 if layers>=24 else 4 if layers>=8 else 8
+    batch=32 if layers<8 else 16 if layers<24 else 8
+    try:
+        free_bytes,_=torch.cuda.mem_get_info()
+        if free_bytes<8*1024**3: batch=min(batch,8)
+        if free_bytes<4*1024**3: batch=min(batch,4)
+        if free_bytes<2*1024**3: batch=1
+    except (RuntimeError,AttributeError):
+        batch=min(batch,4) if layers>=24 else batch
+    return batch
+
 def current_model_name():
     if not CHECKPOINT.exists(): return 'Asteria scratch GPT'
     saved=torch_modules()[0].load(CHECKPOINT,map_location='cpu',weights_only=False)
@@ -604,7 +618,7 @@ def train(steps=4000, callback=None, model_config=None):
     if min(map(len,general_ids))<256 or max(len(coding_ids),len(multilang_ids))<256: raise RuntimeError('Training collection or coding dataset is too short.')
     model_config=model_config or MODEL_CONFIG.copy()
     usable_code=[len(tokens) for tokens in (coding_ids,multilang_ids) if len(tokens)>0]
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,general_ids))//4,min(usable_code)//4); batch_size=32 if device=='cuda' else 8
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(map(len,general_ids))//4,min(usable_code)//4); batch_size=training_batch_size(torch,model_config,device)
     report(f'Training mix: about 7/8 general text across {len(general_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
     report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
@@ -675,10 +689,10 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     code_sources=[len(tokens) for tokens in (train_code,train_multi) if len(tokens)>0]
     validation_general=[len(source) for source in train_ids if len(source)>=3000]
     if not valid_ids or not validation_general: raise RuntimeError('The training collection needs a larger text source for validation.')
-    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(validation_general)//4,min(code_sources)//4); batch_size=32 if device=='cuda' else 8
+    device='cuda' if torch.cuda.is_available() else 'cpu'; block_size=min(128,min(validation_general)//4,min(code_sources)//4); batch_size=training_batch_size(torch,model_config,device)
     report(f'Training mix: about 7/8 general text across {len(train_ids)} sources and 1/8 code, split evenly between existing and multi-language examples · {len(coding_text):,} coding characters')
     TinyGPT=model_class(**model_config); model=TinyGPT(len(vocab),block_size=block_size).to(device); opt=torch.optim.AdamW(model.parameters(),lr=3e-4)
-    report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters')
+    report(f'Training {model_name(model_config)} · {sum(parameter.numel() for parameter in model.parameters()):,} parameters · batch {batch_size} · {device.upper()}')
     step=0
     if checkpoint_path.exists():
         saved=torch.load(checkpoint_path,map_location=device,weights_only=False)
@@ -711,7 +725,9 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     else: report(f'Starting continuous training · {device.upper()}')
 
     def batch(sources,code_source,multi_source):
-        code_count=max(1,batch_size//8); general_count=batch_size-code_count
+        code_count=batch_size//8
+        if random.random()<(batch_size%8)/8: code_count+=1
+        general_count=batch_size-code_count
         def sample(tokens,count):
             pairs=[]
             for _ in range(count):
