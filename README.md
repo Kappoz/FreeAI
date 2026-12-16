@@ -32,9 +32,11 @@ Double-click **Train Forever and Publish.bat** to resume Pleiades continuously. 
 
 Double-click **Train Asteria 1.1-Faculae.bat** to train Faculae at the same time. It starts from fresh weights at step 0, uses a separate checkpoint at `data/asteria-1-1-faculae.pt`, and leaves Pleiades' checkpoint untouched. It publishes separate weights to `api/models/asteria-1-1-faculae.bin` and its benchmark to `site/benchmark-faculae.json` every 20,000 steps. After the first publish deploys, Faculae appears beside Pleiades in the website model menu. Both training processes share your GPU, so each may run slower. Press **Ctrl+C** in either window to save and publish that model before stopping it. Keep the PC on; endless training can overfit rather than steadily improve chat quality.
 
+After a code update to training, press **Ctrl+C** in each open training window and restart its batch file. Each process resumes its own saved checkpoint, while loading the updated training examples.
+
 Asteria still predicts one character at a time. Predicting ten characters in one step would require a different training objective and could make each character less coherent because later characters would not condition on earlier characters in that group. The current training objective stays unchanged.
 
-Replies now stop early if Asteria generates a learned `Question:` or `Source:` boundary. Because these checkpoints were not trained with a dedicated end-of-answer token, the website has a 512-character runaway safety ceiling and local generation has a 2,048-character ceiling. If Asteria never emits a boundary, the safety ceiling can still truncate its reply.
+Replies stop when Asteria generates the learned `ENDOFANSWER` marker, or an older `Question:`/`Source:` boundary. Continuous training now adds `ENDOFANSWER` after each formatted Q&A example in memory. It does not alter or reset either checkpoint; restart each training window to load the new examples. The website has a 512-character runaway safety ceiling and local generation has a 2,048-character ceiling if no marker appears.
 
 ## Deploy to Vercel
 

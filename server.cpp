@@ -105,9 +105,10 @@ struct Model {
       std::uniform_real_distribution<double> pick(0,total); double r=pick(rng); size_t chosen=order[0];
       for(size_t i=0;i<k;++i){r-=weights[i];if(r<=0){chosen=order[i];break;}}
       unsigned char c=chars[chosen]; output.push_back((char)c); seq.push_back((int)chosen);
-      if(output.size()>=10&&(output.find("\nQuestion:")!=std::string::npos||output.find("\nSource:")!=std::string::npos))break;
+      if(output.size()>=10&&(output.find("\nENDOFANSWER")!=std::string::npos||output.find("\nQuestion:")!=std::string::npos||output.find("\nSource:")!=std::string::npos))break;
     }
-    auto cut=output.find("\nQuestion:");if(cut!=std::string::npos)output.resize(cut);
+    auto cut=output.find("\nENDOFANSWER");if(cut!=std::string::npos)output.resize(cut);
+    cut=output.find("\nQuestion:");if(cut!=std::string::npos)output.resize(cut);
     cut=output.find("\nSource:");if(cut!=std::string::npos)output.resize(cut);
     return output;
   }

@@ -36,6 +36,7 @@ FACULAE_CONFIG={'n_embd':144,'n_head':4,'n_layer':4}
 FACULAE_CHECKPOINT=DATA/'asteria-1-1-faculae.pt'
 LEGACY_MODEL_CONFIG={'n_embd':64,'n_head':4,'n_layer':2}
 MAX_GENERATION_CHARS=2048
+ANSWER_END_MARKER='\nENDOFANSWER'
 MODEL_VERSIONS=[{'id':'asteria-0','name':'Asteria 0'},{'id':'asteria-1-pleiades','name':'Asteria 1-Pleiades'},
                 {'id':'asteria-1-1-faculae','name':'Asteria 1.1-Faculae'},
                 {'id':'asteria-1-instruct','name':'Asteria 1-Pleiades Instruct'}]
@@ -419,6 +420,16 @@ def split_general_sections(text):
     if start<len(text): sections.append(text[start:])
     return [section for section in sections if section]
 
+def add_answer_end_markers(text):
+    """Teach Q&A records a consistent textual signal for where answers end."""
+    pattern=re.compile(r'(Question:[^\n]*\nAnswer:.*?)(?=\n\nQuestion:|\Z)',re.DOTALL)
+    def mark(match):
+        record=match.group(1)
+        if ANSWER_END_MARKER not in record[-64:]:
+            record=record.rstrip()+ANSWER_END_MARKER
+        return record
+    return pattern.sub(mark,text)
+
 def train(steps=4000, callback=None, model_config=None):
     torch,_,F=torch_modules(); DATA.mkdir(exist_ok=True)
     torch.set_num_threads(min(8,torch.get_num_threads()))
@@ -431,6 +442,7 @@ def train(steps=4000, callback=None, model_config=None):
     if not dataset_markers: raise RuntimeError('The coding dataset marker is missing from the training corpus.')
     marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
+    general_text=add_answer_end_markers(general_text); coding_text=add_answer_end_markers(coding_text)
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
@@ -490,6 +502,8 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
     if not dataset_markers: raise RuntimeError('The coding dataset marker is missing from the training corpus.')
     marker=min(dataset_markers,key=text.index); marker_at=text.index(marker)
     general_text,coding_text=text[:marker_at],text[marker_at+len(marker):]
+    general_text=add_answer_end_markers(general_text); coding_text=add_answer_end_markers(coding_text)
+    report(f'Added an end-of-answer marker to {general_text.count(ANSWER_END_MARKER)+coding_text.count(ANSWER_END_MARKER):,} training examples.')
     vocab=sorted(set(text)|set(string.printable)); stoi={c:i for i,c in enumerate(vocab)}
     base_code_text,multilang_text=split_multilanguage_section(coding_text)
     general_ids=[torch.tensor([stoi[c] for c in source],dtype=torch.long) for source in split_general_sections(general_text)]
@@ -746,9 +760,9 @@ def generate(prompt,max_chars=None,device='cpu',model_id='asteria-1-pleiades',se
                         if next_id is not None: logits[:,next_id]=-float('inf')
             probs=torch.softmax(logits,dim=-1); nxt=torch.multinomial(probs,1); idx=torch.cat([idx,nxt],dim=1)
             generated+=itos.get(int(nxt.item()),'')
-            if '\nQuestion:' in generated or '\nSource:' in generated: break
+            if any(marker in generated for marker in (ANSWER_END_MARKER,'\nQuestion:','\nSource:')): break
     generated=''.join(itos.get(i,'') for i in idx[0].tolist()); reply=generated[len(''.join(itos.get(i,'') for i in prompt_ids)):]
-    for marker in ('\nQuestion:','\nSource:'): reply=reply.split(marker,1)[0]
+    for marker in (ANSWER_END_MARKER,'\nQuestion:','\nSource:'): reply=reply.split(marker,1)[0]
     return reply.strip()
 
 def append_training_text(text):
