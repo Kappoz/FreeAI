@@ -269,6 +269,7 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
     streaks = progress.setdefault("streaks", {})
     progress.setdefault("set_number", 1)
     corrections = []
+    results = []
     passed = 0
     try:
         for index, (record, attempt) in enumerate(zip(prompts, attempts), 1):
@@ -278,6 +279,8 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
                 streaks[str(index)] = min(passes, int(streaks.get(str(index), 0)) + 1)
                 passed += 1
                 category = "coding" if record.get("category") == "coding" else "general"
+                results.append({"index": index, "status": "PASS", "category": category, "question": question,
+                                "attempt": attempt, "streak": streaks[str(index)]})
                 report(f"[{index}/{len(prompts)}] PASS · {category} · streak {streaks[str(index)]}/{passes} · {question}")
             else:
                 corrected = extract_corrected_answer(verdict)
@@ -285,9 +288,13 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
                     streaks[str(index)] = 0
                     corrections.append((question, corrected))
                     category = "coding" if record.get("category") == "coding" else "general"
+                    results.append({"index": index, "status": "NEEDS PRACTICE", "category": category,
+                                    "question": question, "attempt": attempt, "correction": corrected})
                     report(f"[{index}/{len(prompts)}] NEEDS PRACTICE · {category} · {question}\n  Asteria: {attempt[:180]}\n  Qwen correction: {corrected[:240]}")
                 else:
                     current = min(passes, int(streaks.get(str(index), 0)))
+                    results.append({"index": index, "status": "UNGRADED", "category": record.get("category", "general"),
+                                    "question": question, "attempt": attempt, "note": verdict[:400], "streak": current})
                     report(f"[{index}/{len(prompts)}] UNGRADED · {question}\n  Qwen returned no clean judgment; skipped without changing the {current}/{passes} streak.")
         added = append_corrections(corrections)
         progress["last_step"] = step
@@ -297,6 +304,27 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
         set_completed = bool(progress["completed"])
         write_json(PROGRESS_FILE, progress)
         report(f"\nRound at Faculae step {step:,}: {passed}/{len(prompts)} passed; saved {added} clean correction examples.")
+        try:
+            import discord_notify
+            messages = []
+            for item in results:
+                section = (f"[{item['index']}/{len(prompts)}] {item['status']} · {item['category']}\n"
+                           f"Question: {item['question']}\nAsteria: {item['attempt'][:550]}")
+                if item.get("correction"):
+                    section += f"\nQwen correction: {item['correction'][:550]}"
+                elif item.get("note"):
+                    section += f"\nGrader note: {item['note'][:300]}"
+                elif item.get("streak") is not None:
+                    section += f"\nStreak: {item['streak']}/{passes}"
+                messages.append(section)
+            sent = discord_notify.send_report(
+                f"Asteria Qwen check · Faculae step {step:,} · {passed}/{len(prompts)} passed · {added} corrections saved",
+                messages,
+            )
+            if sent:
+                report(f"Sent Qwen results to Discord in {sent} message(s).")
+        except Exception as error:
+            report(f"Discord notification failed; training continues: {error}")
         if set_completed:
             try:
                 old_set, new_set = advance_practice_set(progress, prompts)

@@ -34,6 +34,10 @@ Double-click **Generate Qwen Teacher Data.bat** to use local Qwen3-1.7B to draft
 
 `datasets/asteria_conversation_style.txt` adds owner-written examples for affectionate, frustrated, proud, and supportive conversations. They can teach Asteria to answer with a warmer tone, while being transparent that it does not actually feel emotions.
 
+### Discord training reports
+
+Create a webhook for a private Discord channel, then double-click **Set Up Discord Notifications.bat** and paste the new webhook URL into its hidden prompt. The URL is saved only to `data/discord-webhook.txt`, which is inside the Git-ignored local data folder. Never commit or share the webhook URL; anyone with it can post to that channel. Each Qwen practice round sends the prompt, Asteria's answer, Qwen's PASS/NEEDS PRACTICE/UNGRADED verdict, and any correction. These are Qwen's judgments and can be wrong. The separate fixed-prompt benchmark sends its answers and review criteria, but does not automatically score them. Notification errors do not stop training.
+
 ### Instruction-tuned candidate
 
 When continuous pretraining is paused, double-click **Fine-tune Asteria 1.bat** to instruction-tune a separate candidate using a language-balanced mix of coding Q&A examples. It saves to `data/asteria-1-instruct.pt` and exports `api/models/asteria-1-instruct.bin`; the existing Pleiades checkpoint and weights remain untouched. The candidate appears as model 2 in local chat/site selection. Compare it with model 1 before publishing. This is a coding-focused experiment, not a promise of a particular chatbot score; validation loss alone does not measure answer quality.
