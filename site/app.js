@@ -74,7 +74,13 @@ async function submit(text){
         while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||'';for(const frame of frames)handleFrame(frame)}
         buffer+=decoder.decode();if(buffer.trim())handleFrame(buffer);
       }catch(error){await reader.cancel();throw error}
-      if(!finished)throw Error('Asteria connection ended before the reply finished.');
+      if(!finished){
+        const partial=activity.reply.textContent.trim();
+        if(!partial)throw Error('Asteria connection ended before the reply started.');
+        activity.summary.textContent='Partial reply · connection ended';
+        const note=document.createElement('li');note.textContent='The connection closed before generation finished; the text above is the partial reply.';activity.steps.append(note);
+        wait.classList.remove('typing');history.push({role:'assistant',content:partial});
+      }
     }else{
       const raw=await response.text();let data;try{data=JSON.parse(raw)}catch{}
       if(!data||typeof data!=='object'){const detail=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,220);throw Error(`Asteria server error (${response.status})${detail?`: ${detail}`:''}`)}
