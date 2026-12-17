@@ -21,6 +21,7 @@ LEGACY_CODING_MARKER='\n\n=== ASTERIA CODING BASICS DATASET v1 ===\n'
 EXTERNAL_CODING_MARKER='\n\n=== FILTERED CODE-TRAINING-IL EXAMPLES v1 ===\n'
 MULTILANG_MARKER='\n\n=== MULTI-LANGUAGE CODING DATASET v1 ===\n'
 IDENTITY_MARKER='\n\n=== ASTERIA IDENTITY (OWNER-PROVIDED) v1 ===\n'
+CONVERSATION_STYLE_MARKER='\n\n=== ASTERIA CONVERSATIONAL STYLE (OWNER-PROVIDED) v1 ===\n'
 DOLLY_MARKER='\n\n=== GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
 OASST_MARKER='\n\n=== GENERAL TEXT DATASET: OPENASSISTANT OASST1 v1 ===\n'
 DOLLY_LONG_MARKER='\n\n=== LONG GENERAL TEXT DATASET: DOLLY 15K v1 ===\n'
@@ -46,6 +47,7 @@ OASST_RAW_LONG_TEXT=DATA/'oasst1-long-filtered.txt'
 WIKITEXT103_FILES=(DATA/'wikitext-103-train-00000.parquet',DATA/'wikitext-103-train-00001.parquet')
 WIKITEXT103_TEXT=DATA/'wikitext-103-sampled.txt'
 IDENTITY_DATASET=ROOT/'datasets'/'asteria_identity.txt'
+CONVERSATION_STYLE_DATASET=ROOT/'datasets'/'asteria_conversation_style.txt'
 PG19_TEXT=DATA/'pg19-selected-books.txt'
 PG19_REVISION='217f9837c7bc0f95e57984ffbfead40939abc451'
 PG19_ROWS=(100,500,5000,7000,9000,11000,13000)
@@ -298,6 +300,7 @@ def include_general_datasets():
     """Insert each general text source before the coding sections in the corpus."""
     existing=CORPUS.read_text(encoding='utf8')
     for marker,prepare,label in ((IDENTITY_MARKER,prepare_identity_dataset,'Asteria identity'),
+                                 (CONVERSATION_STYLE_MARKER,prepare_conversation_style_dataset,'Asteria conversational style'),
                                  (DOLLY_MARKER,prepare_dolly_dataset,'Dolly 15K'),
                                  (OASST_MARKER,prepare_oasst_dataset,'OpenAssistant OASST1'),
                                  (DOLLY_LONG_MARKER,prepare_dolly_long_dataset,'long Dolly 15K'),
@@ -347,6 +350,11 @@ def download_dataset_file(url,path,label,minimum_size):
 def prepare_identity_dataset():
     """Use only the identity answer explicitly supplied by the owner."""
     text=IDENTITY_DATASET.read_text(encoding='utf8')
+    return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
+
+def prepare_conversation_style_dataset():
+    """Use owner-provided dialogue examples to teach a warm, transparent tone."""
+    text=CONVERSATION_STYLE_DATASET.read_text(encoding='utf8')
     return clean_text(text),sum(1 for line in text.splitlines() if line.startswith('Question: '))
 
 def prepare_dolly_dataset(max_chars=512):
@@ -584,7 +592,7 @@ def prepare_instruction_dataset(max_chars=512):
 
 def split_general_sections(text):
     """Return separate text sources so small sources are not drowned out by WikiText."""
-    source_markers=(IDENTITY_MARKER,DOLLY_MARKER,OASST_MARKER,DOLLY_LONG_MARKER,OASST_LONG_MARKER,
+    source_markers=(IDENTITY_MARKER,CONVERSATION_STYLE_MARKER,DOLLY_MARKER,OASST_MARKER,DOLLY_LONG_MARKER,OASST_LONG_MARKER,
                     WIKITEXT103_MARKER,PG19_MARKER,LEGACY_QWEN_TEACHER_MARKER,QWEN_TEACHER_MARKER)
     found=sorted((text.find(marker),marker) for marker in source_markers if text.find(marker)>=0)
     if not found: return [text]
@@ -860,6 +868,8 @@ def train_forever(checkpoint_every=1000, publish_every=20000, callback=None, che
         cache=Path('D:/AsteriaQwenCache')
         if not cache.parent.exists(): cache=Path(os.environ.get('LOCALAPPDATA',str(DATA)))/'AsteriaQwenCache'
         os.environ.setdefault('HF_HOME',str(cache)); os.environ.setdefault('HF_HUB_DISABLE_TELEMETRY','1')
+        advanced=qwen_feedback.advance_completed_practice_set()
+        if advanced: report(f'Previous Qwen practice set was complete; starting random set {advanced[1]}.')
         prompts=json.loads(qwen_feedback.PROMPTS_FILE.read_text(encoding='utf8')) if qwen_feedback.PROMPTS_FILE.exists() else qwen_feedback.load_practice_set()
         if not qwen_feedback.PROMPTS_FILE.exists(): qwen_feedback.write_json(qwen_feedback.PROMPTS_FILE,prompts)
         report(f'Qwen feedback · generating {len(prompts)} answers from the live Faculae weights…')

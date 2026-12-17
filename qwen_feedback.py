@@ -14,6 +14,7 @@ CHECKPOINT = DATA / "asteria-1-1-faculae.pt"
 PROMPTS_FILE = DATA / "qwen3-feedback-prompts.json"
 PROGRESS_FILE = DATA / "qwen3-feedback-progress.json"
 APPROVED_FILE = DATA / "qwen3-teacher-approved.txt"
+CODING_EXAMPLES_FILE = ROOT / "api" / "coding-examples.tsv"
 PROMPT_FILES = (
     DATA / "dolly-15k-filtered.txt",
     DATA / "oasst1-filtered.txt",
@@ -29,9 +30,12 @@ def write_json(path: Path, value) -> None:
     temporary.replace(path)
 
 
-def load_practice_set(count: int = 12):
+def load_practice_set(count: int = 12, seen_general=None, seen_coding=None):
+    """Make a fresh set: three random general prompts, then one coding prompt, repeated."""
     import random
 
+    seen_general = {str(value).casefold() for value in (seen_general or [])}
+    seen_coding = {str(value).casefold() for value in (seen_coding or [])}
     records = []
     seen = set()
     for path in PROMPT_FILES:
@@ -42,13 +46,72 @@ def load_practice_set(count: int = 12):
             question = " ".join(match.group(1).split()).strip()
             reference = " ".join(match.group(2).split()).strip()
             key = question.casefold()
-            if 12 <= len(question) <= 76 and 20 <= len(reference) <= 700 and key not in seen:
+            vague = question.casefold().strip(" ?.!'") in {
+                "is there any significance to it", "what is it", "what about it", "why is that",
+                "what do you think about it", "can you explain that",
+            }
+            if 12 <= len(question) <= 100 and 20 <= len(reference) <= 700 and key not in seen and not vague:
                 seen.add(key)
-                records.append({"question": question, "reference": reference})
-    if len(records) < count:
-        raise SystemExit("Not enough downloaded Dolly/OpenAssistant examples. Run Asteria training once to fetch them.")
-    random.Random(4107).shuffle(records)
-    return records[:count]
+                records.append({"question": question, "reference": reference, "category": "general"})
+    code_records = []
+    if CODING_EXAMPLES_FILE.exists():
+        for line in CODING_EXAMPLES_FILE.read_text(encoding="utf-8").splitlines():
+            question, separator, reference = line.partition("\t")
+            question, reference = question.strip(), reference.strip()
+            key = question.casefold()
+            if separator and 12 <= len(question) <= 150 and 12 <= len(reference) <= 700 and key not in {r["question"].casefold() for r in code_records}:
+                code_records.append({"question": question, "reference": reference, "category": "coding"})
+    coding_count = count // 4
+    general_count = count - coding_count
+    general_pool = [record for record in records if record["question"].casefold() not in seen_general]
+    code_pool = [record for record in code_records if record["question"].casefold() not in seen_coding]
+    if len(general_pool) < general_count:
+        general_pool = records
+    if len(code_pool) < coding_count:
+        code_pool = code_records
+    if len(general_pool) < general_count:
+        raise RuntimeError("Not enough downloaded Dolly/OpenAssistant examples. Run Asteria training once to fetch them.")
+    if len(code_pool) < coding_count:
+        raise RuntimeError("Not enough coding examples in api/coding-examples.tsv to build the practice set.")
+    rng = random.SystemRandom()
+    general = iter(rng.sample(general_pool, general_count))
+    coding = iter(rng.sample(code_pool, coding_count))
+    prompts = []
+    for index in range(count):
+        prompts.append(next(coding) if (index + 1) % 4 == 0 else next(general))
+    return prompts
+
+
+def advance_practice_set(progress, prompts):
+    """Remember a completed set and atomically start a fresh randomized set."""
+    seen_general = {str(value).casefold() for value in progress.get("seen_general", [])}
+    seen_coding = {str(value).casefold() for value in progress.get("seen_coding", [])}
+    for record in prompts:
+        key = record["question"].casefold()
+        (seen_coding if record.get("category") == "coding" else seen_general).add(key)
+    next_prompts = load_practice_set(len(prompts), seen_general, seen_coding)
+    current_set = int(progress.get("set_number", 1))
+    progress["seen_general"] = list(seen_general)[-5000:]
+    progress["seen_coding"] = list(seen_coding)[-5000:]
+    progress["completed_sets"] = int(progress.get("completed_sets", 0)) + 1
+    progress["last_completed_set"] = current_set
+    progress["set_number"] = current_set + 1
+    progress["streaks"] = {}
+    progress["completed"] = False
+    write_json(PROMPTS_FILE, next_prompts)
+    write_json(PROGRESS_FILE, progress)
+    return current_set, current_set + 1
+
+
+def advance_completed_practice_set():
+    """Resume a pending set rotation after a trainer restart or manual run."""
+    if not PROGRESS_FILE.exists() or not PROMPTS_FILE.exists():
+        return None
+    progress = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
+    if not progress.get("completed"):
+        return None
+    prompts = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+    return advance_practice_set(progress, prompts)
 
 
 def read_checkpoint_step(torch) -> int:
@@ -204,6 +267,7 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
         use_kernels=False,
     ).eval()
     streaks = progress.setdefault("streaks", {})
+    progress.setdefault("set_number", 1)
     corrections = []
     passed = 0
     try:
@@ -211,25 +275,35 @@ def review_attempts(torch, model_id, teacher_device, dtype, prompts, attempts, s
             question = record["question"]
             verdict = get_teacher_verdict(tokenizer, teacher, torch, question, record["reference"], attempt, teacher_device)
             if re.match(r"^\s*PASS\b", verdict, re.IGNORECASE):
-                streaks[str(index)] = int(streaks.get(str(index), 0)) + 1
+                streaks[str(index)] = min(passes, int(streaks.get(str(index), 0)) + 1)
                 passed += 1
-                report(f"[{index}/{len(prompts)}] PASS · streak {streaks[str(index)]}/{passes} · {question}")
+                category = "coding" if record.get("category") == "coding" else "general"
+                report(f"[{index}/{len(prompts)}] PASS · {category} · streak {streaks[str(index)]}/{passes} · {question}")
             else:
-                streaks[str(index)] = 0
                 corrected = extract_corrected_answer(verdict)
                 if corrected is not None:
+                    streaks[str(index)] = 0
                     corrections.append((question, corrected))
-                    report(f"[{index}/{len(prompts)}] NEEDS PRACTICE · {question}\n  Asteria: {attempt[:180]}\n  Qwen correction: {corrected[:240]}")
+                    category = "coding" if record.get("category") == "coding" else "general"
+                    report(f"[{index}/{len(prompts)}] NEEDS PRACTICE · {category} · {question}\n  Asteria: {attempt[:180]}\n  Qwen correction: {corrected[:240]}")
                 else:
-                    report(f"[{index}/{len(prompts)}] NEEDS PRACTICE · {question}\n  Qwen did not return a clean answer; skipped it.")
+                    current = min(passes, int(streaks.get(str(index), 0)))
+                    report(f"[{index}/{len(prompts)}] UNGRADED · {question}\n  Qwen returned no clean judgment; skipped without changing the {current}/{passes} streak.")
         added = append_corrections(corrections)
         progress["last_step"] = step
         progress["last_round_passed"] = passed
         progress["last_round_total"] = len(prompts)
         progress["completed"] = all(int(streaks.get(str(i), 0)) >= passes for i in range(1, len(prompts) + 1))
+        set_completed = bool(progress["completed"])
         write_json(PROGRESS_FILE, progress)
         report(f"\nRound at Faculae step {step:,}: {passed}/{len(prompts)} passed; saved {added} clean correction examples.")
-        return added, passed, bool(progress["completed"])
+        if set_completed:
+            try:
+                old_set, new_set = advance_practice_set(progress, prompts)
+                report(f"Practice set {old_set} passed. Loaded random set {new_set} with one coding question after every three general questions.")
+            except (OSError, RuntimeError, ValueError) as error:
+                report(f"All questions passed, but the next random set could not be loaded yet: {error}")
+        return added, passed, set_completed
     finally:
         del teacher
         gc.collect()
@@ -260,6 +334,9 @@ def main():
     torch.set_num_threads(min(8, torch.get_num_threads()))
     print("Reading the Faculae checkpoint and practice questions…", flush=True)
     step = read_checkpoint_step(torch)
+    advanced = advance_completed_practice_set()
+    if advanced:
+        print(f"The previous set was complete; starting random practice set {advanced[1]}.", flush=True)
     if PROMPTS_FILE.exists():
         prompts = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
     else:
