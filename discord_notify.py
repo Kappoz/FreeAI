@@ -60,7 +60,11 @@ def send_report(title: str, sections: list[str]) -> int:
             "content": content,
             "allowed_mentions": {"parse": []},
         }).encode("utf-8")
-        request = Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        request = Request(url, data=payload, headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Asteria-Training-Reports/1.0",
+        }, method="POST")
         for attempt in range(3):
             try:
                 with urlopen(request, timeout=12) as response:
@@ -76,7 +80,17 @@ def send_report(title: str, sections: list[str]) -> int:
                         delay = 1
                     time.sleep(min(max(delay, 0.5), 10))
                     continue
-                raise RuntimeError(f"Discord webhook returned HTTP {error.code}.") from None
+                detail = ""
+                try:
+                    response_body = json.loads(error.read().decode("utf-8", errors="replace"))
+                    if isinstance(response_body, dict):
+                        code = response_body.get("code")
+                        message = response_body.get("message")
+                        if isinstance(code, int) and isinstance(message, str):
+                            detail = f" (Discord code {code}: {message[:120]})"
+                except (ValueError, OSError):
+                    pass
+                raise RuntimeError(f"Discord webhook returned HTTP {error.code}{detail}.") from None
             except (URLError, TimeoutError, OSError) as error:
                 raise RuntimeError(f"Discord webhook could not send the report: {error}") from None
         if sent < len(chunks):
