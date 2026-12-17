@@ -66,6 +66,8 @@ The **Use web lookup** button asks Wikipedia for an excerpt and sends it with th
 
 The chat detects coding requests on the website, local app, and C++ server. For a coding request, it finds a related short example from the original coding packs and gives that example to the model as context; other requests use the regular chat path. It also allows code punctuation and keywords only for coding requests. This lookup can guide the small model, but it cannot guarantee that generated code works.
 
+The Vercel chat streams generated text to the page as it arrives. An expandable activity panel shows model loading and reply generation; it reports progress and does not expose private chain-of-thought. Streaming makes a slow answer visible sooner, but total generation time still depends on the server CPU and the selected model.
+
 ## Local terminal
 
 With a trained model, double-click **Start Asteria Terminal.bat** for a local chat session. It uses your PC GPU when PyTorch can access it and allows longer replies than the website. The model weights are the same, so GPU affects speed rather than its knowledge or answer quality. Use `/model` to list and switch available models, `/clear` to reset the chat, `/web question` for a Wikipedia lookup, and `/help` to see all commands. The local terminal keeps conversation history for the session; the model's short training context still limits how much it can use at once.

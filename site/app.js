@@ -23,6 +23,16 @@ function addMessage(role,text,extra=''){
   if(role==='assistant'){const label=document.createElement('div');label.className='label';label.textContent=modelSelect.options[modelSelect.selectedIndex]?.textContent||'ASTERIA';el.append(label)}
   const body=document.createElement('div');body.textContent=text;el.append(body);messagesEl.append(el);messagesEl.scrollTop=messagesEl.scrollHeight;return el;
 }
+function addActivity(){
+  const el=document.createElement('div');el.className='msg assistant typing';
+  const label=document.createElement('div');label.className='label';label.textContent=modelSelect.options[modelSelect.selectedIndex]?.textContent||'ASTERIA';el.append(label);
+  const details=document.createElement('details');details.className='activity';details.open=true;
+  const summary=document.createElement('summary');summary.textContent='Getting ready…';details.append(summary);
+  const steps=document.createElement('ul');steps.className='activity-steps';details.append(steps);el.append(details);
+  const reply=document.createElement('div');reply.className='streamed-reply';el.append(reply);
+  messagesEl.append(el);messagesEl.scrollTop=messagesEl.scrollHeight;
+  return {el,details,summary,steps,reply};
+}
 async function check(){
   if(onPages&&!apiBase()){statusEl.textContent='Connect your VPS to chat';document.querySelector('.live').classList.remove('on');return}
   try{const s=await(await fetch(`${apiBase()}/api/status`)).json();if(Array.isArray(s.models)&&s.models.length){const available=new Set(s.models.map(m=>m.id));modelSelect.replaceChildren(...s.models.map(m=>{const option=document.createElement('option');option.value=m.id;option.textContent=m.name;return option}));modelSelect.value=available.has(preferredModel)?preferredModel:(available.has(s.modelId)?s.modelId:s.models[0].id)}statusEl.textContent=s.ready?'Server ready':s.training?'Learning…':'Model is starting';document.querySelector('.live').classList.toggle('on',s.ready)}
@@ -38,15 +48,39 @@ async function wikiLookup(query){
   return {title,text:page.extract||'',source:`https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ','_'))}`};
 }
 async function submit(text){
-  if(busy||!text.trim())return;let content=text.trim();document.querySelector('.welcome')?.remove();addMessage('user',content);input.value='';input.style.height='auto';busy=true;send.disabled=true;const wait=addMessage('assistant','Thinking…','typing');
+  if(busy||!text.trim())return;let content=text.trim();document.querySelector('.welcome')?.remove();addMessage('user',content);input.value='';input.style.height='auto';busy=true;send.disabled=true;const activity=addActivity(),wait=activity.el;
+  function setActivity(message){activity.summary.textContent=message;const step=document.createElement('li');step.textContent=message;activity.steps.append(step);messagesEl.scrollTop=messagesEl.scrollHeight}
   try{
     if(content.toLowerCase().startsWith('/learn ')){
       const article=await wikiLookup(content.slice(7).trim());const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');learned.unshift(article);localStorage.setItem('freeaiLearned',JSON.stringify(learned.slice(0,5)));wait.remove();addMessage('assistant',`Saved “${article.title}” in this browser. I can use it as context in later chats here. ${article.source}`);return;
     }
     const learned=JSON.parse(localStorage.getItem('freeaiLearned')||'[]');let context=learned.map(a=>`${a.title}: ${a.text}`).join('\n').slice(0,1200);
-    if(useWeb||content.toLowerCase().startsWith('/web ')){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;const article=await wikiLookup(query);context+=`\n${article.title}: ${article.text} Source: ${article.source}`;content=query;wait.lastChild.textContent=`Using ${article.title}…`}
+    if(useWeb||content.toLowerCase().startsWith('/web ')){const query=content.toLowerCase().startsWith('/web ')?content.slice(5).trim():content;setActivity('Searching Wikipedia…');const article=await wikiLookup(query);context+=`\n${article.title}: ${article.text} Source: ${article.source}`;content=query}
     history.push({role:'user',content});
-    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,web:useWeb,context,model:modelSelect.value,explain:explainToggle.checked})});const raw=await response.text();let data;try{data=JSON.parse(raw)}catch{}wait.remove();if(!data||typeof data!=='object'){const detail=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,220);throw Error(`Asteria server error (${response.status})${detail?`: ${detail}`:''}`)}if(!response.ok)throw Error(data.error||`Asteria server error (${response.status})`);addMessage('assistant',data.reply);history.push({role:'assistant',content:data.reply});
+    const response=await fetch(`${apiBase()}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'text/event-stream'},body:JSON.stringify({messages:history,web:useWeb,context,model:modelSelect.value,explain:explainToggle.checked,stream:true})});
+    if(response.headers.get('content-type')?.includes('text/event-stream')&&response.body){
+      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',finished=false;
+      function handleFrame(frame){
+        const line=frame.split(/\r?\n/).find(item=>item.startsWith('data:'));if(!line)return;
+        let event;try{event=JSON.parse(line.slice(5).trim())}catch{return}
+        if(event.type==='status')setActivity(event.message);
+        else if(event.type==='chunk'){activity.reply.append(document.createTextNode(event.text));messagesEl.scrollTop=messagesEl.scrollHeight}
+        else if(event.type==='error')throw Error(event.error||'Asteria could not answer.');
+        else if(event.type==='done'){
+          finished=true;activity.reply.textContent=event.reply||activity.reply.textContent;activity.summary.textContent='Reply complete';wait.classList.remove('typing');history.push({role:'assistant',content:event.reply||activity.reply.textContent});
+        }
+      }
+      try{
+        while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||'';for(const frame of frames)handleFrame(frame)}
+        buffer+=decoder.decode();if(buffer.trim())handleFrame(buffer);
+      }catch(error){await reader.cancel();throw error}
+      if(!finished)throw Error('Asteria connection ended before the reply finished.');
+    }else{
+      const raw=await response.text();let data;try{data=JSON.parse(raw)}catch{}
+      if(!data||typeof data!=='object'){const detail=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,220);throw Error(`Asteria server error (${response.status})${detail?`: ${detail}`:''}`)}
+      if(!response.ok)throw Error(data.error||`Asteria server error (${response.status})`);
+      activity.reply.textContent=data.reply;activity.summary.textContent='Reply complete';wait.classList.remove('typing');history.push({role:'assistant',content:data.reply});
+    }
   }catch(e){wait.remove();addMessage('assistant',e.message,'error')}
   finally{busy=false;send.disabled=false;input.focus();check()}
 }

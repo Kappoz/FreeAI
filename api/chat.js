@@ -1,4 +1,4 @@
-const { generate, readModel, retrieveCodeExample, codingPrompt } = require('../lib/inference');
+const { generate, generateChunks, readModel, retrieveCodeExample, codingPrompt } = require('../lib/inference');
 
 function json(res, status, value) {
   res.statusCode = status;
@@ -15,6 +15,8 @@ function isCodingRequest(text) {
 }
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, {error:'Use POST for chat.'});
+  let streaming=false;
+  const event=(type,value)=>res.write(`data: ${JSON.stringify({type,...value})}\n\n`);
   try {
     let payload = req.body;
     if (Buffer.isBuffer(payload)) payload = JSON.parse(payload.toString('utf8'));
@@ -24,10 +26,21 @@ module.exports = async function handler(req, res) {
     const messages = Array.isArray(payload.messages) ? payload.messages.slice(-7) : [];
     if (!messages.length) throw new Error('Write a message first.');
     const modelId=typeof payload.model==='string'?payload.model:'asteria-1-pleiades';
-    const m = readModel(modelId);
     const latestUser=[...messages].reverse().find(message=>message&&message.role==='user');
     if (!latestUser) throw new Error('Write a message first.');
     const question=String(latestUser.content||'').trim();
+    streaming=payload.stream===true;
+    if(streaming){
+      res.statusCode=200;
+      res.setHeader('Content-Type','text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control','no-cache, no-transform');
+      res.setHeader('Connection','keep-alive');
+      res.setHeader('X-Accel-Buffering','no');
+      if(typeof res.flushHeaders==='function')res.flushHeaders();
+      event('status',{message:'Loading the selected model'});
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    const m = readModel(modelId);
     const explanationInstruction=payload.explain===true?' Explain briefly.':'';
     const context=String(payload.context||'').replace(/\s+/g,' ').trim();
     const questionPrefix='Question: ', contextPrefix='\nContext: ', answerSuffix='\nAnswer:';
@@ -51,10 +64,27 @@ module.exports = async function handler(req, res) {
     // CPU response budget short so one answer is less likely to hit Vercel's
     // invocation limit; local GPU generation keeps its separate longer limit.
     const responseBudget=modelId==='asteria-1-1-faculae'?96:undefined;
+    if(streaming){
+      event('status',{message:'Generating your reply'});
+      await new Promise(resolve=>setImmediate(resolve));
+      let reply='';
+      for(const chunk of generateChunks(prompt,responseBudget,modelId,codingRequest)){
+        reply+=chunk;
+        event('chunk',{text:chunk});
+        await new Promise(resolve=>setImmediate(resolve));
+      }
+      const clean=reply.split('\nENDOFANSWER')[0].split('\nQuestion:')[0].split('\nSource:')[0].trim();
+      event('done',{reply:clean||'The model could not form a reply. Try a shorter question.',model:m.name,modelId:m.id});
+      return res.end();
+    }
     const reply = generate(prompt, responseBudget, modelId, codingRequest);
     return json(res, 200, {reply: reply || 'The model could not form a reply. Try a shorter question.', model:m.name,modelId:m.id});
   } catch (error) {
     const message = String(error && error.message || 'The model could not answer.');
+    if(streaming){
+      try{event('error',{error:'The model could not answer. Confirm the model weights are deployed.'});}catch{}
+      return res.end();
+    }
     const badRequest = message === 'Write a message first.' || message === 'Message is too large.' || message.includes('JSON');
     return json(res, badRequest ? 400 : 503, {error:badRequest ? message : 'The model could not answer. Confirm the model weights are deployed.'});
   }
