@@ -2,26 +2,16 @@
   "model": "Asteria 1.1-Faculae (~8.06M parameters)",
   "note": "Validation loss is character-level cross-entropy, not a standardized chatbot leaderboard score.",
   "latest": {
-    "step": 2820000,
-    "saved_at": "2026-12-18T03:01:09.564307+00:00",
-    "training_loss": 0.6823815703392029,
-    "validation_loss": 1.1484554409980774,
+    "step": 2840000,
+    "saved_at": "2026-12-18T03:51:00.645298+00:00",
+    "training_loss": 0.9931562542915344,
+    "validation_loss": 1.1310610920190811,
     "validation_metric": "character-level cross-entropy (nats/character)",
     "training_characters": 52329737,
     "device": "CUDA",
     "model": "Asteria 1.1-Faculae (~8.06M parameters)"
   },
   "history": [
-    {
-      "step": 920000,
-      "saved_at": "2026-12-16T08:11:27.567998+00:00",
-      "training_loss": 1.1530687808990479,
-      "validation_loss": 1.1284114718437195,
-      "validation_metric": "character-level cross-entropy (nats/character)",
-      "training_characters": 20095840,
-      "device": "CUDA",
-      "model": "Asteria 1.1-Faculae (~1.04M parameters)"
-    },
     {
       "step": 940000,
       "saved_at": "2026-12-16T08:18:09.901274+00:00",
@@ -1007,6 +997,16 @@
       "saved_at": "2026-12-18T03:01:09.564307+00:00",
       "training_loss": 0.6823815703392029,
       "validation_loss": 1.1484554409980774,
+      "validation_metric": "character-level cross-entropy (nats/character)",
+      "training_characters": 52329737,
+      "device": "CUDA",
+      "model": "Asteria 1.1-Faculae (~8.06M parameters)"
+    },
+    {
+      "step": 2840000,
+      "saved_at": "2026-12-18T03:51:00.645298+00:00",
+      "training_loss": 0.9931562542915344,
+      "validation_loss": 1.1310610920190811,
       "validation_metric": "character-level cross-entropy (nats/character)",
       "training_characters": 52329737,
       "device": "CUDA",
